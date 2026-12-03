@@ -16,7 +16,13 @@ All three layers run together every step, and each has its own slider under **La
 | **Force** | Each map pulls the fluid toward its own image, `f(q) − q`. The pull is weighted by a softmax, so each map rules its own territory. **Pull → swirl** turns the pull 90° into vortices. **Orbit wind** pushes the fluid along the chaos game's jumps wherever the attractor is dense. |
 | **Feedback** | Applies the Hutchinson operator to the painting itself: `Y ← mix(Y, Σ pᵢ · Y(fᵢ⁻¹ p) / |det fᵢ|)`. This push-forward conserves mass, so paint folds into ever smaller copies of the attractor while the fluid keeps smearing it. Feedback uses only the affine part of each map; variations and symmetry are skipped there. |
 
-**Flow** adds a Pickover **gnarl field** (`x −= sin(y + tan(a·y))`, `y −= sin(x + tan(b·x))`), which is already divergence-free. It also adds curl-noise **turbulence**, vorticity confinement, momentum and paint fade.
+**Flow** adds a **gnarl field**: Pickover's `x −= sin(y + tan(a·y))`, `y −= sin(x + tan(b·x))`, generalised to `v = (−O(y + c·I(a·y)), O(x + c·I(b·x)))`:
+
+- **Inner wave I** (what replaces tan): tan, sine, triangle, square, sawtooth, tan∘sin, none.
+- **Outer wave O** (what replaces the outer sin): sine, triangle, soft square, ridged.
+- **Layout:** straight (divergence-free as it stands), polar rosette (with petals), mirrored (four-way symmetric), woven (two crossed copies).
+- **Sliders:** inner amount c (0 gives plain waves), angle, up to 3 octaves with their spacing, and a wobble that makes a and b breathe over time.
+- A streamline **preview** draws the field as you change it. `engine/gnarl.js` mirrors the shader exactly, and `tests/gnarl.py` checks this for all 112 combinations. It also adds curl-noise **turbulence**, vorticity confinement, momentum and paint fade.
 
 ## Build a flame with triangles
 
@@ -53,7 +59,7 @@ Press **△ Flame** (or **△ Build flame** / **✦ From scratch** in the IFS ta
 - Relief and gloss come from paint thickness. There is also pigment granulation and canvas weave.
 - **Tools:** paint brush, push, swirl, move. ✦ **Stars** spatters toothbrush stars.
 - **Paint from an image:** lay any picture, or a shelf image, onto the board as wet paint and let the IFS stir it.
-- **Scenes:** ten one-tap starting points, from *Orion glow* to *Sumi gnarl*.
+- **Scenes:** twelve one-tap starting points, from *Orion glow* to *Sumi gnarl*, including *Gnarl rosette* and *Woven bark*.
 
 ## Export
 
@@ -80,9 +86,9 @@ No build step and no dependencies. Plain ES modules on WebGL1. Float or half-flo
 
 ```
 index.html  main.js  styles.css  snicker-ui.js
-engine/  gl.js  fluid.js  shaders.js  ifs.js  palette.js  recorder.js
+engine/  gl.js  fluid.js  shaders.js  ifs.js  gnarl.js  palette.js  recorder.js
 ui/      tabs.js  editor.js
-tests/   glsl.mjs (glslangValidator)  ifs.mjs (maths)  layout.py / editor.py / shot.py (headless Chrome)
+tests/   glsl.mjs (glslangValidator)  ifs.mjs (maths)  layout.py / editor.py / gnarl.py / shot.py (headless Chrome)
 ```
 
 ```
@@ -92,6 +98,7 @@ python3 -m http.server 8765 &  python3 tests/layout.py /tmp
 
 ## Changelog
 
+- **0.4.0** — gnarl field: 7 inner waves, 4 outer waves, 4 layouts (straight, polar rosette, mirrored, woven), inner amount, angle, octaves, wobble, streamline preview, 🎲 Random gnarl. The defaults reproduce the 0.3 field exactly. New scenes: Gnarl rosette, Woven bark.
 - **0.3.0** — Grade controls in Look: contrast, saturation, black / white point, Auto levels. The default grade (contrast 1.25, saturation 1.12) lifts the muddy mid-tones that subtractive mixing produces.
 - **0.2.0** — flame editor: build the IFS from scratch with Campfire-style triangles over a live attractor preview, then ▶ Start. Drift now starts from the flame as built.
 - **0.1.0** — first release: seed / force / feedback IFS layers, gnarl field, turbulence, three mediums, 10 scenes, 10 IFS presets, 12 palettes plus Iris, PNG / MP4 / WebM, shelf, phone layout, themes.

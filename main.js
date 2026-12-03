@@ -1,12 +1,13 @@
 // Nephele — IFS fluid painting. Brad Stefanov (snicker02), MIT.
-import { Fluid } from './engine/fluid.js?v=0.3.0';
-import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.3.0';
-import { PALETTES, buildLut, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.3.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=0.3.0';
-import { initTabs } from './ui/tabs.js?v=0.3.0';
-import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.3.0';
+import { Fluid } from './engine/fluid.js?v=0.4.0';
+import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.4.0';
+import { PALETTES, buildLut, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.4.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=0.4.0';
+import { initTabs } from './ui/tabs.js?v=0.4.0';
+import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=0.4.0';
+import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.4.0';
 
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const KEY = 'nephele.settings.v1';
 const $ = (id) => document.getElementById(id);
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -16,6 +17,7 @@ const DEFAULTS = {
   seed: 1.2, seedPts: 40, seedKeep: 0.85, contrast: 1.2,
   ifsForce: 0.5, ifsSwirl: 0.5, ifsSharp: 1.5, wind: 0.5, feedback: 0,
   gnarl: 0, gnarlScale: 3, gnarlA: 3, gnarlB: 3, gnarlFlow: 0.2,
+  gnarlInner: 0, gnarlOuter: 0, gnarlLayout: 0, gnarlC: 1, gnarlAngle: 0, gnarlPetals: 5, gnarlOct: 1, gnarlLac: 2.2, gnarlWob: 0,
   turb: 0.35, turbScale: 1.5, turbSpeed: 0.25,
   curl: 5, velKeep: 0.992, paintKeep: 0.9997, bleed: 0.15,
   medium: 0, ground: '#0b0c12', bg: '#08080b', hide: 1.6, glow: 1, exposure: 1, bump: 0.6, gloss: 0.35, light: 45, grain: 0.35, weave: 0.4,
@@ -39,6 +41,8 @@ const SCENES = {
   'Crystal echo': { ifs: 'Crystal', pal: 'Ice', set: { medium: 2, ground: '#05070d', glow: 1, seed: 0.8, ifsForce: 0.2, ifsSwirl: 0.6, feedback: 1.2, turb: 0.15, curl: 5, gnarl: 0, wind: 0.3 } },
   'Fern echo': { ifs: 'Barnsley fern', pal: 'Absinthe', set: { medium: 1, ground: '#f6f2e8', hide: 1.6, seed: 0.5, ifsForce: 0.1, feedback: 1.6, turb: 0.08, curl: 3, gnarl: 0, wind: 0.4 } },
   'Bubble nebula': { ifs: 'Bubble cloud', pal: 'Fire opal', set: { ...DARK, seed: 1.4, ifsForce: 0.5, ifsSwirl: -0.5, turb: 0.4, curl: 8, gnarl: 0, feedback: 0, wind: 0.6 } },
+  'Gnarl rosette': { ifs: 'Crystal', pal: 'Fire opal', set: { ...DARK, seed: 0.9, paintKeep: 0.9988, ifsForce: 0.15, gnarl: 1.1, gnarlLayout: 1, gnarlPetals: 6, gnarlInner: 2, gnarlScale: 1.1, gnarlA: 2, gnarlB: 3, turb: 0.05, curl: 4, wind: 0.2 } },
+  'Woven bark': { ifs: 'Maple', pal: 'Gnarl bark', set: { medium: 0, ground: '#120c08', seed: 0.7, paintKeep: 0.999, ifsForce: 0.1, gnarl: 1.0, gnarlLayout: 3, gnarlInner: 5, gnarlOuter: 3, gnarlScale: 3, gnarlOct: 2, gnarlLac: 2.4, turb: 0.05, curl: 3, wind: 0.2 } },
   'Sumi gnarl': { ifs: 'Maple', pal: 'Sumi', set: { medium: 1, ground: '#efe8da', hide: 2.2, seed: 0.8, ifsForce: 0.2, gnarl: 0.6, gnarlScale: 5, turb: 0.1, curl: 2, feedback: 0.2, wind: 0.3, grain: 0.8 } },
 };
 
@@ -218,6 +222,22 @@ function onWheel(e) {
   view.cx += before[0] - after[0]; view.cy += before[1] - after[1];
 }
 
+// ── gnarl ──
+function randomGnarl(R = Math.random) {
+  return {
+    gnarlScale: 1.5 + R() * 5, gnarlA: 0.5 + R() * 4, gnarlB: 0.5 + R() * 4,
+    gnarlInner: Math.floor(R() * INNER.length), gnarlOuter: Math.floor(R() * OUTER.length), gnarlLayout: Math.floor(R() * LAYOUT.length),
+    gnarlC: 0.4 + R() * 1.6, gnarlAngle: Math.round(R() * 180), gnarlPetals: 2 + Math.floor(R() * 9),
+    gnarlOct: 1 + Math.floor(R() * 3), gnarlLac: 1.6 + R() * 1.6, gnarlWob: R() < 0.5 ? 0 : R() * 0.6,
+  };
+}
+function gnarlPreview() {
+  const c = $('gnarlPrev');
+  if (!c) return;
+  drawPreview(c, P);
+  $('gnarlPetalsCtl').hidden = +P.gnarlLayout !== 1;
+}
+
 // ── actions ──
 function clearBoard() { fluid.clearAll(); hist.clear(); }
 
@@ -302,7 +322,7 @@ function setIfs(ifs, name) {
 }
 // scene keys reset to their defaults first, so every scene looks the same however you got there
 const SCENE_KEYS = ['speed', 'seed', 'seedPts', 'seedKeep', 'contrast', 'ifsForce', 'ifsSwirl', 'ifsSharp', 'wind', 'feedback',
-  'gnarl', 'gnarlScale', 'gnarlA', 'gnarlB', 'gnarlFlow', 'turb', 'turbScale', 'turbSpeed', 'curl', 'velKeep', 'paintKeep', 'bleed',
+  'gnarl', 'gnarlScale', 'gnarlA', 'gnarlB', 'gnarlFlow', 'gnarlInner', 'gnarlOuter', 'gnarlLayout', 'gnarlC', 'gnarlAngle', 'gnarlPetals', 'gnarlOct', 'gnarlLac', 'gnarlWob', 'turb', 'turbScale', 'turbSpeed', 'curl', 'velKeep', 'paintKeep', 'bleed',
   'medium', 'ground', 'hide', 'glow', 'exposure', 'bump', 'gloss', 'light', 'grain', 'weave'];
 function runScene(name) {
   const sc = SCENES[name]; if (!sc) return;
@@ -321,7 +341,7 @@ function surprise() {
   Object.assign(P, {
     medium: dark ? (R() < 0.7 ? 0 : 2) : 1, ground: dark ? rgb2hex(R() * 0.06, R() * 0.06, 0.03 + R() * 0.08) : rgb2hex(0.9 + R() * 0.08, 0.88 + R() * 0.08, 0.82 + R() * 0.1),
     seed: 0.8 + R() * 0.8, ifsForce: R() * 1.0, ifsSwirl: R() * 2 - 1, wind: R() * 1, feedback: R() < 0.3 ? R() * 0.8 : 0,
-    gnarl: R() < 0.4 ? R() * 1.2 : 0, gnarlScale: 1.5 + R() * 5, gnarlA: 1 + R() * 4, gnarlB: 1 + R() * 4,
+    gnarl: R() < 0.4 ? R() * 1.2 : 0, ...randomGnarl(),
     turb: R() * 0.5, curl: 2 + R() * 30,
   });
   clearBoard(); syncUI(); persist();
@@ -403,6 +423,7 @@ function bindRange(inp, get, set) {
 function syncUI() {
   for (const el of document.querySelectorAll('#panel [data-k]')) {
     if (el.type === 'checkbox') el.checked = !!getK(el.dataset.k);
+    else if (el.tagName === 'SELECT') el.value = String(getK(el.dataset.k));
     else if (el._sync) el._sync();
   }
   $('medium').value = String(P.medium); $('ground').value = P.ground; $('bgColor').value = P.bg;
@@ -412,6 +433,7 @@ function syncUI() {
   $('ifsSel').value = IFS_PRESETS[P.ifsName] ? P.ifsName : '';
   setTool(P.tool);
   updateHint();
+  gnarlPreview();
 }
 function updateHint() {
   const coarse = matchMedia('(pointer: coarse)').matches;
@@ -511,12 +533,23 @@ function buildUI() {
     b.addEventListener('click', () => runScene(name));
     $('scenes').append(b);
   }
-  // generic ranges / checkboxes
+  // gnarl options (filled before the generic binding reads them)
+  const fill = (id, names) => { const s = $(id); names.forEach((n, i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = n; s.append(o); }); };
+  fill('gnarlInner', INNER); fill('gnarlOuter', OUTER); fill('gnarlLayout', LAYOUT);
+  let gpT = 0;
+  const gp = () => { cancelAnimationFrame(gpT); gpT = requestAnimationFrame(gnarlPreview); };
+  $('gnarlBox').addEventListener('input', gp);
+  $('gnarlBox').addEventListener('change', gp);
+  $('bGnarlRand').addEventListener('click', () => { Object.assign(P, randomGnarl()); if (!P.gnarl) P.gnarl = 0.8; syncUI(); persist(); });
+  $('bGnarlReset').addEventListener('click', () => { for (const k of SCENE_KEYS) if (k.startsWith('gnarl') && k !== 'gnarl') P[k] = DEFAULTS[k]; syncUI(); persist(); });
+  // generic ranges / checkboxes / selects
   for (const el of document.querySelectorAll('#panel [data-k]')) {
     const k = el.dataset.k;
     if (el.type === 'checkbox') {
       el.checked = !!getK(k);
       el.addEventListener('change', () => { setK(k, el.checked); persist(); });
+    } else if (el.tagName === 'SELECT') {
+      el.addEventListener('change', () => { setK(k, +el.value); persist(); });
     } else bindRange(el, () => getK(k), (v) => setK(k, v));
   }
   // IFS
