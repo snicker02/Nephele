@@ -12,7 +12,7 @@
 // The IFS drives the paint three ways, all blended every step:
 //   seed      the attractor's density pours paint in (flame-style log density, coloured by the colour walk)
 //   force     each map pulls the fluid toward its own image (f(q) − q), optionally turned into swirl; plus a
-//             Pickover gnarl field and curl-noise turbulence; plus "orbit wind" along the chaos game's jumps
+//             generalised Pickover gnarl field (wave types, layouts, octaves) and curl-noise turbulence; plus "orbit wind" along the chaos game's jumps
 //   feedback  the Hutchinson operator on the paint itself: Σ p_i · Y(f_i⁻¹ p) / |det f_i| (affine part)
 
 export const VERT = `
@@ -81,6 +81,9 @@ uniform float uDt, uTime;
 uniform vec4 uIfsF;     // strength, swirl, sharpness, 0
 uniform vec4 uGnarl;    // strength, scale, a, b
 uniform vec2 uGnarlDrift;
+uniform vec4 uGnarl2;   // inner wave, outer wave, layout, inner amount
+uniform vec4 uGnarl3;   // angle (rad), petals, octaves, octave spacing
+uniform float uGnarlWob;
 uniform vec3 uTurb;     // strength, scale, speed
 uniform float uWind;    // orbit wind strength
 uniform vec4 uTool;     // pos uv, radius (uv of short side), strength
@@ -95,6 +98,49 @@ float fbm(vec2 p, float t){
   float s = 0.0, a = 0.5;
   for (int i = 0; i < 3; i++) { s += a * vn(p + vec2(t * 0.7, -t * 0.5) * float(i + 1)); p = p * 2.03 + 17.1; a *= 0.5; }
   return s;
+}
+
+// ── gnarl waves (engine/gnarl.js mirrors these for the preview) ──
+float tanhc(float x){ float e = exp(2.0 * clamp(x, -10.0, 10.0)); return (e - 1.0) / (e + 1.0); }
+float triw(float x){ return asin(sin(x)) * 0.63662; }                 // triangle, ±1, period 2π
+// inner wave: what replaces tan(a x)
+float innerW(float k, float x){
+  if (k < 0.5) return tclamp(x);
+  if (k < 1.5) return 2.0 * sin(x);
+  if (k < 2.5) return 2.0 * triw(x);
+  if (k < 3.5) return 1.6 * tanhc(4.0 * sin(x));
+  if (k < 4.5) return 4.0 * (fract(x * 0.15915494) - 0.5);
+  if (k < 5.5) return clamp(tan(1.4 * sin(x)), -4.0, 4.0);
+  return 0.0;
+}
+// outer wave: what replaces the outer sin
+float outerW(float k, float x){
+  if (k < 0.5) return sin(x);
+  if (k < 1.5) return triw(x);
+  if (k < 2.5) return tanhc(3.0 * sin(x));
+  float s = sin(x); return s * abs(s) * 1.4;                            // ridged
+}
+vec2 gnarlXY(vec2 g, float a, float b){
+  float c = uGnarl2.w;
+  return vec2(-outerW(uGnarl2.y, g.y + c * innerW(uGnarl2.x, a * g.y)), outerW(uGnarl2.y, g.x + c * innerW(uGnarl2.x, b * g.x)));
+}
+vec2 rot2(vec2 p, float t){ float c = cos(t), s = sin(t); return vec2(c * p.x - s * p.y, s * p.x + c * p.y); }
+// layout: 0 straight, 1 polar rosette, 2 mirrored, 3 woven (two crossed copies)
+vec2 gnarlField(vec2 p, float a, float b){
+  float L = uGnarl2.z;
+  vec2 g = rot2(p, -uGnarl3.x);
+  vec2 v;
+  if (L < 0.5) v = gnarlXY(g, a, b);
+  else if (L < 1.5) {
+    float r = length(g), ph = atan(g.y, g.x);
+    vec2 q = vec2(r * 2.0, ph * uGnarl3.y);                             // (radius, petals·angle)
+    vec2 f = gnarlXY(q, a, b);
+    vec2 er = g / max(r, 1e-4), et = vec2(-er.y, er.x);
+    v = (f.x * er + f.y * et) * smoothstep(0.0, 0.25, r);
+  }
+  else if (L < 2.5) { vec2 sg = sign(g + 1e-6); v = gnarlXY(abs(g), a, b) * sg; }
+  else v = 0.7 * (gnarlXY(g, a, b) + rot2(gnarlXY(rot2(g, -0.7854) * 1.3, b, a), 0.7854));
+  return rot2(v, uGnarl3.x);
 }
 
 void main(){
@@ -119,10 +165,17 @@ void main(){
     if (l > 1.5) f *= 1.5 / l;
     F += f * uIfsF.x;
   }
-  // Pickover gnarl: x -= sin(y + tan(a y)),  y -= sin(x + tan(b x)) — divergence-free as it stands
+  // gnarl field (Pickover: x -= sin(y + tan(a y)), y -= sin(x + tan(b x))), generalised — see gnarlField
   if (uGnarl.x != 0.0) {
-    vec2 g = w * uGnarl.y + uGnarlDrift;
-    F += uGnarl.x * vec2(-sin(g.y + tclamp(uGnarl.z * g.y)), sin(g.x + tclamp(uGnarl.w * g.x)));
+    float a = uGnarl.z * (1.0 + uGnarlWob * 0.35 * sin(uTime * 0.61));
+    float b = uGnarl.w * (1.0 + uGnarlWob * 0.35 * cos(uTime * 0.47));
+    vec2 acc = vec2(0.0); float amp = 1.0, sc = uGnarl.y, norm = 0.0;
+    for (int o = 0; o < 3; o++) {
+      if (float(o) >= uGnarl3.z) break;
+      acc += amp * gnarlField(w * sc + uGnarlDrift * (1.0 + 0.37 * float(o)), a, b);
+      norm += amp; amp *= 0.55; sc *= uGnarl3.w;
+    }
+    F += uGnarl.x * acc / max(norm, 1e-3);
   }
   // curl noise turbulence
   if (uTurb.x != 0.0) {

@@ -4,8 +4,8 @@
 // Chysis's thin-film solver levels paint and lets it stop — that is right for a pour, but a nebula needs paint
 // that billows and curls, so the flow here is a full incompressible solver. The pigment model (optical density,
 // premultiplied, subtractive mixing) is Chysis's.
-import { compile, Program, pickFloat, target, byteTex } from './gl.js?v=0.3.0';
-import * as SH from './shaders.js?v=0.3.0';
+import { compile, Program, pickFloat, target, byteTex } from './gl.js?v=0.4.0';
+import * as SH from './shaders.js?v=0.4.0';
 
 const TOOLTYPE = { none: 0, paint: 1, push: 2, swirl: 3 };
 
@@ -102,25 +102,41 @@ export class Fluid {
     return prog;
   }
 
+  // external forces into the velocity (also used alone by tests/gnarl.py)
+  applyForces(dt, s, U, view, tool) {
+    const T = this.T, p = this.p;
+    const tt = tool ? (TOOLTYPE[tool.type] || 0) : 0;
+    const tl = tool || {};
+    this.setIfs(p.force.use(), U, view)
+      .i1('uV', 0).i1('uE', 1).i1('uW', 2).f2('uVRes', T.vw, T.vh).f1('uDt', dt).f1('uTime', this.time)
+      .f4('uIfsF', s.ifsForce, s.ifsSwirl, s.ifsSharp, 0)
+      .f4('uGnarl', s.gnarl, s.gnarlScale, s.gnarlA, s.gnarlB).f2('uGnarlDrift', this.time * s.gnarlFlow * 0.31, this.time * s.gnarlFlow * 0.17)
+      .f4('uGnarl2', +s.gnarlInner || 0, +s.gnarlOuter || 0, +s.gnarlLayout || 0, s.gnarlC == null ? 1 : s.gnarlC)
+      .f4('uGnarl3', (s.gnarlAngle || 0) * Math.PI / 180, s.gnarlPetals || 5, s.gnarlOct || 1, s.gnarlLac || 2.2).f1('uGnarlWob', s.gnarlWob || 0)
+      .f3('uTurb', s.turb, s.turbScale, s.turbSpeed).f1('uWind', s.wind)
+      .f4('uTool', tl.x || 0, tl.y || 0, tl.r || 0.1, tl.strength || 0).f4('uTool2', tl.vx || 0, tl.vy || 0, tt, 0)
+      .f1('uPxW', Math.min(T.vw, T.vh) * 0.5);
+    this.bind(0, T.V[0]); this.bind(1, T.E); this.bind(2, T.W);
+    this.draw(T.V[1]); T.V.reverse();
+  }
+  readVelocity() {
+    const gl = this.gl, o = this.T.V[0];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, o.fb);
+    const out = new Float32Array(o.w * o.h * 4);
+    try { gl.readPixels(0, 0, o.w, o.h, gl.RGBA, gl.FLOAT, out); } catch (e) { return null; }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return gl.getError() === gl.NO_ERROR ? out : null;
+  }
+
   // ── one step ──
   // s: settings; U: ifs uniforms; view: ifs placement; tool: { type, x, y (uv), r (world), strength, vx, vy (world/s), od:[3] }
   step(dt, s, U, view, tool) {
     const gl = this.gl, T = this.T, p = this.p;
     this.time += dt;
     const vpx = [1 / T.vw, 1 / T.vh];
-    const [wx, wy] = this.world();
     const tt = tool ? (TOOLTYPE[tool.type] || 0) : 0;
     const tl = tool || {};
-    // forces
-    this.setIfs(p.force.use(), U, view)
-      .i1('uV', 0).i1('uE', 1).i1('uW', 2).f2('uVRes', T.vw, T.vh).f1('uDt', dt).f1('uTime', this.time)
-      .f4('uIfsF', s.ifsForce, s.ifsSwirl, s.ifsSharp, 0)
-      .f4('uGnarl', s.gnarl, s.gnarlScale, s.gnarlA, s.gnarlB).f2('uGnarlDrift', this.time * s.gnarlFlow * 0.31, this.time * s.gnarlFlow * 0.17)
-      .f3('uTurb', s.turb, s.turbScale, s.turbSpeed).f1('uWind', s.wind)
-      .f4('uTool', tl.x || 0, tl.y || 0, tl.r || 0.1, tl.strength || 0).f4('uTool2', tl.vx || 0, tl.vy || 0, tt, 0)
-      .f1('uPxW', Math.min(T.vw, T.vh) * 0.5);
-    this.bind(0, T.V[0]); this.bind(1, T.E); this.bind(2, T.W);
-    this.draw(T.V[1]); T.V.reverse();
+    this.applyForces(dt, s, U, view, tool);
     // vorticity confinement
     p.curl.use().i1('uV', 0).f2('uPx', ...vpx); this.bind(0, T.V[0]); this.draw(T.C);
     p.vort.use().i1('uV', 0).i1('uC', 1).f2('uPx', ...vpx).f1('uCurl', s.curl).f1('uDt', dt);
