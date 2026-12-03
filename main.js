@@ -1,12 +1,12 @@
 // Nephele — IFS fluid painting. Brad Stefanov (snicker02), MIT.
-import { Fluid } from './engine/fluid.js?v=0.2.0';
-import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.2.0';
-import { PALETTES, buildLut, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.2.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=0.2.0';
-import { initTabs } from './ui/tabs.js?v=0.2.0';
-import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.2.0';
+import { Fluid } from './engine/fluid.js?v=0.3.0';
+import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.3.0';
+import { PALETTES, buildLut, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.3.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=0.3.0';
+import { initTabs } from './ui/tabs.js?v=0.3.0';
+import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.3.0';
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const KEY = 'nephele.settings.v1';
 const $ = (id) => document.getElementById(id);
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -24,6 +24,7 @@ const DEFAULTS = {
   ifsName: 'Twin vortex', ifs: null,
   pngScale: 2, recFmt: 'mp4', recFps: 30, mbps: 12,
   startClean: true,
+  contrast2: 1.25, saturation: 1.12, black: 0, white: 1,
 };
 
 // ── scenes: IFS + palette + flow + look, on a clean board ──
@@ -107,6 +108,7 @@ function look(cursor) {
     medium: +P.medium, hide: P.hide, bump: P.bump, gloss: P.gloss, light: P.light * Math.PI / 180,
     grain: P.grain, weave: P.weave, glow: P.glow, exposure: P.exposure,
     ground: hex2rgb(P.ground), bg: hex2rgb(P.bg), cursor,
+    contrast: P.contrast2, saturation: P.saturation, black: P.black, white: P.white,
   };
 }
 
@@ -344,6 +346,17 @@ function boardCanvas(scale) {
   const c = document.createElement('canvas'); c.width = px.width; c.height = px.height;
   c.getContext('2d').putImageData(new ImageData(px.data, px.width, px.height), 0, 0);
   return c;
+}
+// Auto levels: put the darkest 0.5 % at black and the brightest 0.5 % at white (measured ungraded)
+function autoLevels() {
+  const px = fluid.exportPixels(Math.min(1, 256 / Math.max(fluid.T.yw, fluid.T.yh)), Object.assign(look(), { contrast: 1, saturation: 1, black: 0, white: 1 }));
+  const hist = new Uint32Array(256), d = px.data;
+  for (let i = 0; i < d.length; i += 4) hist[Math.round(0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2])]++;
+  const n = d.length / 4, pick = (q) => { let acc = 0; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= q * n) return v / 255; } return 1; };
+  const lo = pick(0.005), hi = pick(0.995);
+  P.black = Math.min(0.5, lo); P.white = Math.max(P.black + 0.1, Math.max(0.5, hi));
+  syncUI(); persist();
+  toast(`Levels ${Math.round(P.black * 255)}–${Math.round(P.white * 255)}`);
 }
 function boardBlob(scale) { return new Promise(res => boardCanvas(scale).toBlob(res, 'image/png')); }
 function download(blob, name) {
@@ -593,6 +606,8 @@ function buildUI() {
   $('bReset').addEventListener('click', resetAll);
   $('bReset2').addEventListener('click', resetAll);
   $('bFit').addEventListener('click', fitView);
+  $('bAutoLevels').addEventListener('click', autoLevels);
+  $('bGradeReset').addEventListener('click', () => { for (const k of ['contrast2', 'saturation', 'black', 'white']) P[k] = DEFAULTS[k]; syncUI(); persist(); });
   // export settings
   $('pngScale').addEventListener('change', () => { P.pngScale = +$('pngScale').value; persist(); });
   $('recFmt').addEventListener('change', () => { P.recFmt = $('recFmt').value; persist(); });

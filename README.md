@@ -49,6 +49,7 @@ Press **△ Flame** (or **△ Build flame** / **✦ From scratch** in the IFS ta
   - **Acrylic** (opaque) on any ground.
   - **Ink** (a transparent glaze that multiplies the ground).
   - **Light** (additive glow).
+- **Grade:** contrast (S-curve), saturation, black and white points, and ◐ Auto levels, which stretches the painting's tones to full range. The grade applies to the view, PNGs and video.
 - Relief and gloss come from paint thickness. There is also pigment granulation and canvas weave.
 - **Tools:** paint brush, push, swirl, move. ✦ **Stars** spatters toothbrush stars.
 - **Paint from an image:** lay any picture, or a shelf image, onto the board as wet paint and let the IFS stir it.
@@ -91,6 +92,7 @@ python3 -m http.server 8765 &  python3 tests/layout.py /tmp
 
 ## Changelog
 
+- **0.3.0** — Grade controls in Look: contrast, saturation, black / white point, Auto levels. The default grade (contrast 1.25, saturation 1.12) lifts the muddy mid-tones that subtractive mixing produces.
 - **0.2.0** — flame editor: build the IFS from scratch with Campfire-style triangles over a live attractor preview, then ▶ Start. Drift now starts from the flame as built.
 - **0.1.0** — first release: seed / force / feedback IFS layers, gnarl field, turbulence, three mediums, 10 scenes, 10 IFS presets, 12 palettes plus Iris, PNG / MP4 / WebM, shelf, phone layout, themes.
 
