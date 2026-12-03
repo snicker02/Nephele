@@ -4,8 +4,8 @@
 // Chysis's thin-film solver levels paint and lets it stop — that is right for a pour, but a nebula needs paint
 // that billows and curls, so the flow here is a full incompressible solver. The pigment model (optical density,
 // premultiplied, subtractive mixing) is Chysis's.
-import { compile, Program, pickFloat, target, byteTex } from './gl.js?v=0.1.0';
-import * as SH from './shaders.js?v=0.1.0';
+import { compile, Program, pickFloat, target, byteTex } from './gl.js?v=0.2.0';
+import * as SH from './shaders.js?v=0.2.0';
 
 const TOOLTYPE = { none: 0, paint: 1, push: 2, swirl: 3 };
 

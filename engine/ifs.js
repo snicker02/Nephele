@@ -58,17 +58,18 @@ export function variation(name, x, y) {
   }
 }
 
-// the maps at time t (drift) as matrices
+// the maps at time t (drift). Every sway is zero at t = 0, so the animation starts from exactly the flame
+// you built and moves away from it.
 export function animate(ifs, t) {
   const amt = ifs.drift || 0, sp = ifs.driftSpeed || 0;
   return ifs.maps.map((m, i) => {
-    if (amt <= 0) return Object.assign({}, m);
-    const ph = t * sp * (0.6 + 0.17 * i) + i * 1.7;
+    if (amt <= 0 || t === 0) return Object.assign({}, m);
+    const w = t * sp * (0.6 + 0.17 * i), sg = i % 2 ? -1 : 1;
     return Object.assign({}, m, {
-      rot: m.rot + amt * 25 * Math.sin(ph),
-      x: m.x + amt * 0.12 * Math.sin(ph * 1.31 + 2.0),
-      y: m.y + amt * 0.12 * Math.cos(ph * 0.87 + 1.0),
-      s: m.s * (1 + amt * 0.06 * Math.sin(ph * 0.73)),
+      rot: m.rot + sg * amt * 25 * Math.sin(w),
+      x: m.x + amt * 0.12 * Math.sin(w * 1.31),
+      y: m.y + amt * 0.12 * (1 - Math.cos(w * 0.87)) * sg,
+      s: m.s * (1 + amt * 0.06 * Math.sin(w * 0.73)),
     });
   });
 }

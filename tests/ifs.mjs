@@ -1,5 +1,5 @@
 // Logic tests for the IFS maths.  usage: node tests/ifs.mjs
-import { fromMatrix, mapMatrix, invert, uniforms, Hist, measure, fit, makeIfs, IFS_PRESETS, randomIfs, variation, VARIATIONS } from '../engine/ifs.js';
+import { animate, fromMatrix, mapMatrix, invert, uniforms, Hist, measure, fit, makeIfs, IFS_PRESETS, randomIfs, variation, VARIATIONS } from '../engine/ifs.js';
 import { buildLut, rgb2od, od2rgb, PALETTES } from '../engine/palette.js';
 let bad = 0;
 const ok = (c, msg) => { if (!c) { bad++; console.log('FAIL', msg); } else console.log('ok  ', msg); };
@@ -56,5 +56,24 @@ ok(VARIATIONS.every(v => variation(v, 1e-9, 0).every(Number.isFinite)), 'variati
   const c = [0.2, 0.55, 0.9];
   const b = od2rgb(rgb2od(c));
   ok(c.every((v, i) => near(v, b[i], 1e-6)), 'OD <-> sRGB round trip');
+}
+// drift starts from exactly the edited flame
+{
+  const f = Object.assign(makeIfs('Maple'), { drift: 1, driftSpeed: 1 });
+  const a0 = animate(f, 0), a1 = animate(f, 0.5);
+  ok(a0.every((m, i) => mapMatrix(m).every((v, k) => near(v, mapMatrix(f.maps[i])[k], 1e-12))), 'animate(t = 0) is the flame as built');
+  ok(a1.some((m, i) => !near(m.rot, f.maps[i].rot, 1e-6)), 'animate(t > 0) sways');
+}
+// triangle edits (editor semantics): moving O keeps X and Y corners in place, through the QR round trip
+{
+  const m = fromMatrix(0.6, -0.2, 0.3, 0.5, 0.1, 0.2), b = mapMatrix(m);
+  const Xa = [b[4] + b[0], b[5] + b[2]], Ya = [b[4] + b[1], b[5] + b[3]];
+  const c = b.slice(); c[4] += 0.3; c[5] -= 0.1;
+  c[0] = Xa[0] - c[4]; c[2] = Xa[1] - c[5]; c[1] = Ya[0] - c[4]; c[3] = Ya[1] - c[5];
+  const n = mapMatrix(fromMatrix(...c));
+  ok(near(n[4] + n[0], Xa[0], 1e-9) && near(n[5] + n[2], Xa[1], 1e-9) && near(n[4] + n[1], Ya[0], 1e-9) && near(n[5] + n[3], Ya[1], 1e-9), 'drag O: X and Y stay put');
+  // a mirrored triangle (Y dragged across) imports as a flip
+  const r = fromMatrix(0.5, 0, 0, -0.5, 0, 0);
+  ok(r.flip === true && near(mapMatrix(r)[3], -0.5, 1e-9), 'mirrored triangle -> flip');
 }
 process.exit(bad ? 1 : 0);

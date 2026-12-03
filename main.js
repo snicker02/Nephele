@@ -1,11 +1,12 @@
 // Nephele — IFS fluid painting. Brad Stefanov (snicker02), MIT.
-import { Fluid } from './engine/fluid.js?v=0.1.0';
-import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.1.0';
-import { PALETTES, buildLut, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.1.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=0.1.0';
-import { initTabs } from './ui/tabs.js?v=0.1.0';
+import { Fluid } from './engine/fluid.js?v=0.2.0';
+import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.2.0';
+import { PALETTES, buildLut, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.2.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=0.2.0';
+import { initTabs } from './ui/tabs.js?v=0.2.0';
+import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.2.0';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const KEY = 'nephele.settings.v1';
 const $ = (id) => document.getElementById(id);
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -22,6 +23,7 @@ const DEFAULTS = {
   palName: 'Orion', palette: clone(PALETTES.Orion),
   ifsName: 'Twin vortex', ifs: null,
   pngScale: 2, recFmt: 'mp4', recFps: 30, mbps: 12,
+  startClean: true,
 };
 
 // ── scenes: IFS + palette + flow + look, on a clean board ──
@@ -62,6 +64,8 @@ const canvas = $('gl');
 let gl, fluid, hist, lut, rec;
 let view = { scale: 1, cx: 0, cy: 0 };
 let paused = false, simT = 0;
+let editing = false, editor = null, tabs = null;
+const ov = $('ov');
 
 function fatal(msg) { const f = $('fatal'); f.textContent = msg; f.hidden = false; }
 function toast(msg) {
@@ -127,16 +131,28 @@ function toolState() {
     vx: stroke.vx, vy: stroke.vy, od: rgb2od(hex2rgb(P.brushColor)),
   };
 }
+function devPx(e) {
+  const r = canvas.getBoundingClientRect(), dpr = canvas.width / r.width;
+  return [(e.clientX - r.left) * dpr, (e.clientY - r.top) * dpr];
+}
 function onDown(e) {
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* synthetic or already released */ }
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (ptrs.size === 2) {
     stroke = null;
+    if (editing && editor.drag) editor.up();
     const [a, b] = [...ptrs.values()];
     gesture = { d: Math.hypot(a.x - b.x, a.y - b.y), m: [(a.x + b.x) / 2, (a.y + b.y) / 2], scale: view.scale, cx: view.cx, cy: view.cy };
     return;
   }
   if (ptrs.size > 2) return;
+  if (editing && e.button !== 1) {
+    const [px, py] = devPx(e);
+    if (editor.down(px, py, e)) return;
+    // empty space while editing: drag pans the view
+    gesture = { pan: true, x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, tap: { x0: e.clientX, y0: e.clientY, t0: performance.now() } };
+    return;
+  }
   if (e.button === 1 || e.button === 2) { gesture = { pan: true, x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy }; return; }
   const sp = toSim(e.clientX, e.clientY);
   stroke = { type: P.tool, sp, w: simToWorld(sp), t: performance.now(), vx: 0, vy: 0, x0: e.clientX, y0: e.clientY, t0: performance.now() };
@@ -145,6 +161,7 @@ function onMove(e) {
   if (e.pointerType === 'mouse') hover = toSim(e.clientX, e.clientY);
   if (!ptrs.has(e.pointerId)) return;
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (editing && editor.drag && ptrs.size === 1) { const [px, py] = devPx(e); editor.move(px, py); return; }
   if (gesture && gesture.pan) {
     const r = canvas.getBoundingClientRect(), dpr = canvas.width / r.width;
     view.cx = gesture.cx - (e.clientX - gesture.x) * dpr * view.scale;
@@ -180,7 +197,9 @@ function onUp(e) {
   if (!ptrs.has(e.pointerId)) return;
   ptrs.delete(e.pointerId);
   const now = performance.now();
-  if (stroke && e.type === 'pointerup' && now - stroke.t0 < 250 && Math.hypot(e.clientX - stroke.x0, e.clientY - stroke.y0) < 12) {
+  if (editing && editor.drag) editor.up();
+  const tp = stroke || (gesture && gesture.tap);
+  if (tp && e.type === 'pointerup' && now - tp.t0 < 250 && Math.hypot(e.clientX - tp.x0, e.clientY - tp.y0) < 12) {
     if (now - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30 && now - lastDouble > 400) {
       lastDouble = now; lastTap.t = 0; fitView();
     } else lastTap = { t: now, x: e.clientX, y: e.clientY };
@@ -190,6 +209,7 @@ function onUp(e) {
 }
 function onWheel(e) {
   e.preventDefault();
+  if (editing) { const [px, py] = devPx(e); if (editor.wheel(px, py, e.deltaY)) return; }
   const before = toSim(e.clientX, e.clientY);
   view.scale = Math.min(8, Math.max(0.05, view.scale * Math.exp(e.deltaY * 0.0015)));
   const after = toSim(e.clientX, e.clientY);
@@ -198,6 +218,71 @@ function onWheel(e) {
 
 // ── actions ──
 function clearBoard() { fluid.clearAll(); hist.clear(); }
+
+// ── flame editor: build with triangles, then Start ──
+function setEditing(on) {
+  editing = on;
+  document.body.classList.toggle('editing', on);
+  $('editbar').hidden = !on;
+  ov.hidden = !on;
+  $('bEdit').textContent = on ? '▶ Start' : '△ Flame';
+  $('bEdit').classList.toggle('pri', on);
+  stroke = null;
+  if (on) {
+    window.__setPaused(true);
+    editor.invalidate();
+    editor.select(Math.min(editor.sel, P.ifs.maps.length - 1));
+    if (tabs && document.body.classList.contains('tabbed')) tabs.select('ifs');
+  } else {
+    const g = ov.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, ov.width, ov.height);
+  }
+  updateHint();
+}
+function enterEdit() { if (!editing) setEditing(true); }
+function startFlame() {
+  setEditing(false);
+  if (P.startClean) clearBoard(); else hist.clear();
+  simT = 0;
+  window.__setPaused(false);
+  persist();
+  toast('Painting with your flame');
+}
+function newFlame() {
+  const keep = P.ifs;
+  P.ifs = { maps: [identityMap(0)], sym: 1, mirror: false, drift: keep.drift, driftSpeed: keep.driftSpeed, colorSpeed: keep.colorSpeed, c: [0, 0], zoom: 0.5, o: [0, 0], zoomMul: 1, fitted: true };
+  P.ifsName = 'Custom';
+  openMaps.clear(); openMaps.add(0);
+  editor.select(0);
+  renderMaps(); syncUI(); persist(); editor.invalidate();
+}
+function addTriangle(dup) {
+  const maps = P.ifs.maps;
+  if (maps.length >= MAXMAPS) { toast(MAXMAPS + ' transforms is the limit'); return; }
+  const m = dup ? Object.assign({}, maps[editor.sel], { x: maps[editor.sel].x + 0.15, y: maps[editor.sel].y - 0.15 }) : identityMap(maps.length);
+  maps.push(m);
+  P.ifsName = 'Custom';
+  openMaps.add(maps.length - 1);
+  editor.select(maps.length - 1);
+  renderMaps(); persist(); editor.invalidate();
+}
+function deleteTriangle() {
+  const maps = P.ifs.maps;
+  if (maps.length <= 1) { toast('A flame needs at least one transform'); return; }
+  maps.splice(editor.sel, 1);
+  openMaps.clear();
+  editor.select(Math.min(editor.sel, maps.length - 1));
+  P.ifsName = 'Custom';
+  renderMaps(); persist(); editor.invalidate();
+}
+function setTriMode(m) {
+  editor.mode = m;
+  for (const b of document.querySelectorAll('#triMode button')) b.classList.toggle('on', b.dataset.m === m);
+}
+// live slider sync of the selected card while a triangle is dragged
+function syncMapCard(i) {
+  const card = document.querySelectorAll('#maps .map')[i];
+  if (card) card.querySelectorAll('input[type=range]').forEach(inp => inp._sync && inp._sync());
+}
 function setTool(t) {
   P.tool = t;
   for (const b of document.querySelectorAll('#tools button')) b.classList.toggle('on', b.dataset.tool === t);
@@ -317,6 +402,11 @@ function syncUI() {
 }
 function updateHint() {
   const coarse = matchMedia('(pointer: coarse)').matches;
+  if (editing) {
+    $('hint').textContent = coarse ? 'drag corners or inside a triangle · drag empty space: pan · pinch: zoom · then ▶ Start'
+      : 'drag corners or inside · right-drag: rotate · wheel on the selected triangle: scale · then ▶ Start';
+    return;
+  }
   const what = { paint: 'paint', push: 'push the fluid', swirl: 'stir a vortex', move: 'move the attractor' }[P.tool];
   $('hint').textContent = coarse ? `drag: ${what} · pinch: zoom · two fingers: pan · double-tap: fit`
     : `drag: ${what} · wheel: zoom · right-drag: pan · double-click: fit`;
@@ -368,10 +458,11 @@ const openMaps = new Set([0]);
 function renderMaps() {
   const box = $('maps'); box.innerHTML = '';
   P.ifs.maps.forEach((m, i) => {
-    const card = document.createElement('div'); card.className = 'map' + (openMaps.has(i) ? '' : ' closed');
+    const card = document.createElement('div'); card.className = 'map' + (openMaps.has(i) ? '' : ' closed') + (editor && i === editor.sel ? ' sel' : '');
+    card.addEventListener('pointerdown', () => { if (editor && editor.sel !== i) { editor.sel = i; document.querySelectorAll('#maps .map').forEach((c, j) => c.classList.toggle('sel', j === i)); } });
     const head = document.createElement('div'); head.className = 'mh';
     const sw = document.createElement('span'); sw.className = 'sw'; sw.style.background = lutHex(m.col);
-    const title = document.createElement('b'); title.textContent = 'Map ' + (i + 1);
+    const title = document.createElement('b'); title.textContent = 'Transform ' + (i + 1); title.style.color = TRI_COLORS[i % TRI_COLORS.length];
     const vsel = document.createElement('select'); vsel.title = 'Variation (applied after the affine part)';
     for (const v of VARIATIONS) { const o = document.createElement('option'); o.value = v; o.textContent = v; vsel.append(o); }
     vsel.value = m.v;
@@ -383,7 +474,7 @@ function renderMaps() {
     tog.addEventListener('click', () => { if (openMaps.has(i)) openMaps.delete(i); else openMaps.add(i); renderMaps(); });
     const del = document.createElement('button'); del.type = 'button'; del.textContent = '✕'; del.title = 'Remove this map';
     del.disabled = P.ifs.maps.length <= 1;
-    del.addEventListener('click', () => { P.ifs.maps.splice(i, 1); openMaps.clear(); openMaps.add(0); P.ifsName = 'Custom'; renderMaps(); persist(); });
+    del.addEventListener('click', () => { P.ifs.maps.splice(i, 1); openMaps.clear(); openMaps.add(0); if (editor) editor.sel = Math.min(editor.sel, P.ifs.maps.length - 1); P.ifsName = 'Custom'; renderMaps(); persist(); });
     head.append(sw, title, vsel, flip, tog, del);
     const grid = document.createElement('div'); grid.className = 'mg';
     for (const [k, label, mn, mx, st] of MAPCTL) {
@@ -423,6 +514,17 @@ function buildUI() {
   $('bIfsRand').addEventListener('click', () => setIfs(Object.assign(makeIfs('Sierpinski'), randomIfs()), 'Random'));
   $('bIfsMut').addEventListener('click', () => { mutate(P.ifs); P.ifsName = 'Custom'; renderMaps(); syncUI(); persist(); });
   $('bIfsFit').addEventListener('click', () => { P.ifs.zoomMul = 1; refit(); syncUI(); });
+  // flame editor
+  $('bEdit').addEventListener('click', () => (editing ? startFlame() : enterEdit()));
+  $('bBuild').addEventListener('click', enterEdit);
+  $('bBuildNew').addEventListener('click', () => { enterEdit(); newFlame(); });
+  $('eNew').addEventListener('click', newFlame);
+  $('eAdd').addEventListener('click', () => addTriangle(false));
+  $('eDup').addEventListener('click', () => addTriangle(true));
+  $('eDel').addEventListener('click', deleteTriangle);
+  $('eFit').addEventListener('click', () => { P.ifs.zoomMul = 1; refit(); syncUI(); editor.invalidate(); });
+  $('eStart').addEventListener('click', startFlame);
+  for (const b of document.querySelectorAll('#triMode button')) b.addEventListener('click', () => setTriMode(b.dataset.m));
   $('bAddMap').addEventListener('click', () => {
     if (P.ifs.maps.length >= MAXMAPS) { toast(MAXMAPS + ' maps is the limit'); return; }
     P.ifs.maps.push(defaultMap(P.ifs.maps.length)); openMaps.add(P.ifs.maps.length - 1); P.ifsName = 'Custom'; renderMaps(); persist();
@@ -470,7 +572,7 @@ function buildUI() {
   // top bar
   const pauseBtn = $('bPause');
   const setPaused = (v) => { paused = v; pauseBtn.textContent = v ? '▶ Play' : '⏸ Pause'; pauseBtn.classList.toggle('on', v); };
-  pauseBtn.addEventListener('click', () => setPaused(!paused));
+  pauseBtn.addEventListener('click', () => (editing ? startFlame() : setPaused(!paused)));
   $('bClear').addEventListener('click', clearBoard);
   $('bCalm').addEventListener('click', () => { fluid.calm(); toast('Calm'); });
   $('bSurprise').addEventListener('click', surprise);
@@ -546,25 +648,28 @@ function buildUI() {
     if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'SELECT' || tg.tagName === 'TEXTAREA' || tg.isContentEditable)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
-    if (k === ' ') { e.preventDefault(); setPaused(!paused); }
+    if (editing && (k === 'enter')) { e.preventDefault(); startFlame(); return; }
+    if (editing && (k === 'delete' || k === 'backspace')) { e.preventDefault(); deleteTriangle(); return; }
+    if (k === 'e') { if (editing) startFlame(); else enterEdit(); return; }
+    if (k === ' ') { e.preventDefault(); if (editing) startFlame(); else setPaused(!paused); }
     else if (k === 'c') clearBoard();
     else if (k === 'v') fluid.calm();
     else if (k === 's') surprise();
     else if (k === 'x') spatter();
     else if (k === 'p') savePng();
     else if (k === 'f') fitView();
-    else if (k >= '1' && k <= '4') { setTool(['paint', 'push', 'swirl', 'move'][+k - 1]); updateHint(); }
+    else if (!editing && k >= '1' && k <= '4') { setTool(['paint', 'push', 'swirl', 'move'][+k - 1]); updateHint(); }
   });
   window.__setPaused = setPaused;
 }
 
 // ── loop ──
-let last = performance.now(), fpsN = 0, fpsT = 0, fps = 0;
+let last = performance.now(), fpsN = 0, fpsT = 0, fps = 0, editSig = '';
 function frame(now) {
   requestAnimationFrame(frame);
   sizeCanvas();
   const dtReal = Math.min(0.05, Math.max(0.001, (now - last) / 1000)); last = now;
-  if (!paused) {
+  if (!paused && !editing) {
     const dt = Math.min(1 / 30, dtReal) * P.speed;
     simT += dt;
     const maps = animate(P.ifs, simT);
@@ -581,7 +686,13 @@ function frame(now) {
   let cursor = null;
   const sp = stroke ? stroke.sp : hover;
   if (sp && P.tool !== 'move') { const T = fluid.T; cursor = [sp[0], sp[1], P.toolSize * Math.min(T.yw, T.yh) / 2, stroke ? 0.5 : 0.8]; }
-  fluid.render(null, canvas.width, canvas.height, view, look(cursor), false);
+  fluid.render(null, canvas.width, canvas.height, view, look(editing ? null : cursor), false);
+  if (editing) {
+    if (ov.width !== canvas.width || ov.height !== canvas.height) { ov.width = canvas.width; ov.height = canvas.height; }
+    const sig = JSON.stringify([P.ifs.maps, P.ifs.sym, P.ifs.mirror, P.ifs.c, P.ifs.o, P.ifs.zoom, P.ifs.zoomMul, P.ifs.colorSpeed, P.palette]);
+    if (sig !== editSig) { editSig = sig; editor.invalidate(); }
+    editor.draw(ov.getContext('2d'));
+  }
   if (rec && rec.active) { rec.onFrame(); $('rectime').textContent = Math.floor(rec.elapsed() / 60) + ':' + String(Math.floor(rec.elapsed() % 60)).padStart(2, '0'); }
   fpsN++; fpsT += dtReal;
   if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; const T = fluid.T; $('stat').textContent = `${fps.toFixed(0)} fps · ${T.yw}×${T.yh} · ${fluid.fname}`; }
@@ -595,8 +706,20 @@ function boot() {
   try { fluid = new Fluid(gl); } catch (e) { fatal(e.message); return; }
   lut = buildLut(P.palette);
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fatal('The graphics context was lost — reload the page to continue.'); });
+  editor = new FlameEditor({
+    canvas, P: () => P, view: () => view, board: () => fluid.T, ifsView, lut: () => lut,
+    dpr: () => canvas.width / Math.max(1, canvas.getBoundingClientRect().width),
+    changed: (final) => {
+      P.ifsName = 'Custom';
+      if (final) { renderMaps(); persist(); } else syncMapCard(editor.sel);
+    },
+    selected: (i) => {
+      if (!openMaps.has(i)) { openMaps.add(i); renderMaps(); }
+      document.querySelectorAll('#maps .map').forEach((c, j) => c.classList.toggle('sel', j === i));
+    },
+  });
   buildUI();
-  initTabs(() => { sizeCanvas(); fitView(); });
+  tabs = initTabs(() => { sizeCanvas(); fitView(); });
   new ResizeObserver(() => sizeCanvas()).observe($('view'));
   sizeCanvas();
   allocate(false);
@@ -605,7 +728,7 @@ function boot() {
     try { localStorage.setItem('nephele.seen', '1'); } catch (e) { /* private */ }
     runScene('Orion glow');
   }
-  window.nephele = { get P() { return P; }, get view() { return view; }, fluid, get hist() { return hist; }, runScene, surprise, spatter, refit, SCENES, version: VERSION, setPaused: (v) => window.__setPaused(v) };
+  window.nephele = { get P() { return P; }, get view() { return view; }, editor, enterEdit, startFlame, newFlame, addTriangle, get editing() { return editing; }, fluid, get hist() { return hist; }, runScene, surprise, spatter, refit, SCENES, version: VERSION, setPaused: (v) => window.__setPaused(v) };
   requestAnimationFrame((t) => { last = t; frame(t); });
 }
 boot();
