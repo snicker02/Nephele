@@ -18,6 +18,21 @@ All three layers run together every step, and each has its own slider under **La
 
 **Flow** adds a Pickover **gnarl field** (`x −= sin(y + tan(a·y))`, `y −= sin(x + tan(b·x))`), which is already divergence-free. It also adds curl-noise **turbulence**, vorticity confinement, momentum and paint fade.
 
+## Build a flame with triangles
+
+Press **△ Flame** (or **△ Build flame** / **✦ From scratch** in the IFS tab) to edit the flame the way you would in Campfire. The painting holds still while a live preview of the attractor, a log-density flame in your palette, updates as you drag. Press **▶ Start** when the flame is done, and the paint animation begins from exactly the flame you built: drift is zero at t = 0.
+
+- Each transform is drawn as the triangle O = f(0,0), X = f(1,0), Y = f(0,1). The dashed triangle is the identity.
+- **Dragging:**
+  - **O** moves the origin while X and Y stay put.
+  - **X** or **Y** moves that corner.
+  - **Inside** the triangle, a drag moves, rotates or scales it, depending on the Move / Rotate / Scale switch.
+  - **Right-drag** always rotates about O.
+  - **The wheel** over the selected triangle scales it.
+- **✦ New** starts from one identity transform. **＋ Triangle**, **⧉ Duplicate** and **✕ Delete** (Del) manage transforms. The sliders and variation of the selected transform stay live in its card.
+- Drag empty space to pan; pinch or wheel to zoom.
+- Keys: **E** or **Enter** to Start. **Clean board when I press Start** is on by default.
+
 ## The IFS
 
 - Up to 8 maps. Each is edited as rotate · scale · aspect · shear · flip + translate, followed by a flame-style variation: linear, sinusoidal, spherical, swirl, horseshoe, polar, bubble, julia or gnarl.
@@ -56,7 +71,7 @@ All three layers run together every step, and each has its own slider under **La
 | Pan | right / middle drag | two-finger drag |
 | Fit | F, double-click | double-tap |
 
-Keys: Space pause · C clear · V calm · S surprise · X stars · P PNG · 1–4 tools.
+Keys: E flame editor / Start · Space pause · C clear · V calm · S surprise · X stars · P PNG · 1–4 tools.
 
 ## Build
 
@@ -65,8 +80,8 @@ No build step and no dependencies. Plain ES modules on WebGL1. Float or half-flo
 ```
 index.html  main.js  styles.css  snicker-ui.js
 engine/  gl.js  fluid.js  shaders.js  ifs.js  palette.js  recorder.js
-ui/      tabs.js
-tests/   glsl.mjs (glslangValidator)  ifs.mjs (maths)  layout.py / shot.py (headless Chrome)
+ui/      tabs.js  editor.js
+tests/   glsl.mjs (glslangValidator)  ifs.mjs (maths)  layout.py / editor.py / shot.py (headless Chrome)
 ```
 
 ```
@@ -76,6 +91,7 @@ python3 -m http.server 8765 &  python3 tests/layout.py /tmp
 
 ## Changelog
 
+- **0.2.0** — flame editor: build the IFS from scratch with Campfire-style triangles over a live attractor preview, then ▶ Start. Drift now starts from the flame as built.
 - **0.1.0** — first release: seed / force / feedback IFS layers, gnarl field, turbulence, three mediums, 10 scenes, 10 IFS presets, 12 palettes plus Iris, PNG / MP4 / WebM, shelf, phone layout, themes.
 
 ## License
