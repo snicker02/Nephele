@@ -360,6 +360,7 @@ uniform float uMedium;     // 0 acrylic (opaque), 1 ink (glaze), 2 light (additi
 uniform float uHide, uBump, uGloss, uLight, uGrain, uWeave, uGlow, uExposure;
 uniform vec3 uGround, uBg; // sRGB
 uniform vec4 uCursor;      // centre (sim px), radius (sim px), alpha
+uniform vec4 uGrade;       // contrast (S-curve), saturation, black point, white point — on the display image
 
 vec3 toLin(vec3 c){ return pow(max(c, 0.0), vec3(2.2)); }
 float hgt(vec2 p){ float a = bl(uY, p / uYRes, uYRes).a; return log(1.0 + 4.0 * a) / 4.0; }
@@ -411,6 +412,12 @@ void main(){
   float alpha = 1.0;
   if (uExport > 0.5) alpha = 1.0;
   col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+  // grade: levels, then a symmetric S-curve (k = 1 is identity), then saturation around the luma
+  col = clamp((col - uGrade.z) / max(uGrade.w - uGrade.z, 0.02), 0.0, 1.0);
+  vec3 ck = pow(col, vec3(uGrade.x)), cj = pow(1.0 - col, vec3(uGrade.x));
+  col = ck / max(ck + cj, 1e-5);
+  float lm = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  col = clamp(mix(vec3(lm), col, uGrade.y), 0.0, 1.0);
   if (uExport < 0.5 && uCursor.w > 0.0) {
     float dr = abs(length(sp - uCursor.xy) - uCursor.z) / pxs;
     col = mix(col, vec3(0.0), uCursor.w * 0.55 * (1.0 - smoothstep(1.0, 2.4, dr)));
