@@ -1,0 +1,60 @@
+// Logic tests for the IFS maths.  usage: node tests/ifs.mjs
+import { fromMatrix, mapMatrix, invert, uniforms, Hist, measure, fit, makeIfs, IFS_PRESETS, randomIfs, variation, VARIATIONS } from '../engine/ifs.js';
+import { buildLut, rgb2od, od2rgb, PALETTES } from '../engine/palette.js';
+let bad = 0;
+const ok = (c, msg) => { if (!c) { bad++; console.log('FAIL', msg); } else console.log('ok  ', msg); };
+const near = (a, b, e = 1e-6) => Math.abs(a - b) < e;
+
+// QR import reproduces raw matrices exactly (rotation and reflection cases)
+for (const M of [[0.85, 0.04, -0.04, 0.85, 0, 1.6], [0.2, -0.26, 0.23, 0.22, 0, 1.6], [-0.15, 0.28, 0.26, 0.24, 0, 0.44], [0.5, 0, 0, -0.5, 0.3, 0.1], [0.27, 0.52, -0.4, 0.36, 0, 0.56]]) {
+  const back = mapMatrix(fromMatrix(...M));
+  ok(M.every((v, i) => near(v, back[i], 1e-9)), 'fromMatrix round trip ' + M.join(','));
+}
+// inverse
+{
+  const M = mapMatrix(fromMatrix(0.6, 0.2, -0.3, 0.5, 0.4, -0.2));
+  const I = invert(M).m;
+  const x = 0.37, y = -0.81;
+  const fx = M[0] * x + M[1] * y + M[4], fy = M[2] * x + M[3] * y + M[5];
+  const bx = I[0] * fx + I[1] * fy + I[4], by = I[2] * fx + I[3] * fy + I[5];
+  ok(near(bx, x, 1e-9) && near(by, y, 1e-9), 'invert(f) ∘ f = id');
+}
+// uniforms: probabilities sum to 1
+{
+  const U = uniforms(makeIfs('Barnsley fern').maps);
+  let s = 0; for (let i = 0; i < U.n; i++) s += U.IB[i * 4 + 3];
+  ok(U.n === 4 && near(s, 1, 1e-6), 'map probabilities normalised');
+}
+// every preset has a finite attractor, and fit puts it inside the board
+for (const name of Object.keys(IFS_PRESETS)) {
+  const f = makeIfs(name);
+  const bb = measure(f, 20000);
+  const finite = bb.every(Number.isFinite);
+  fit(f, 1);
+  const h = new Hist(64, 64);
+  h.run(f.maps, f, 20000, 1);
+  let tot = 0; for (const v of h.cnt) tot += v;
+  ok(finite && tot > 20000 * 0.9, `preset ${name}: finite, ${Math.round(tot / 200)}% of points land on the board`);
+}
+// random IFS never produces NaN in the histogram
+{
+  let nan = false;
+  for (let k = 0; k < 40; k++) {
+    const f = Object.assign(makeIfs('Sierpinski'), randomIfs());
+    fit(f, 1.5);
+    const h = new Hist(32, 32);
+    h.run(f.maps, f, 4000, 0.9);
+    h.pack(buildLut(PALETTES.Orion), 1.2);
+    if (h.A.some(v => Number.isNaN(v)) || h.cnt.some(v => !Number.isFinite(v))) nan = true;
+  }
+  ok(!nan, 'random IFS: histogram stays finite');
+}
+// variations finite near the origin
+ok(VARIATIONS.every(v => variation(v, 1e-9, 0).every(Number.isFinite)), 'variations finite at the origin');
+// pigment model round trip
+{
+  const c = [0.2, 0.55, 0.9];
+  const b = od2rgb(rgb2od(c));
+  ok(c.every((v, i) => near(v, b[i], 1e-6)), 'OD <-> sRGB round trip');
+}
+process.exit(bad ? 1 : 0);

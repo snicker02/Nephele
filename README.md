@@ -1,0 +1,87 @@
+# Nephele
+
+**Liquid paint driven by iterated function systems.** Painted nebulas and flowing gnarls: an IFS pours paint into a fluid, pushes the fluid around, and folds the painting back into itself.
+
+Nephele (Νεφέλη, "cloud", the root of *nebula*) is a sibling of [Chysis](https://snicker02.github.io/Chysis/). It uses the same pigment model as Chysis (optical density, subtractive mixing), but a different flow. Chysis simulates a thin film that levels out and then stops, which is right for a pour. A nebula needs paint that billows and curls, so Nephele uses a full incompressible fluid instead.
+
+Live: https://snicker02.github.io/Nephele/
+
+## How the IFS drives the paint
+
+All three layers run together every step, and each has its own slider under **Layers**.
+
+| Layer | What it does |
+|---|---|
+| **Seed** | A chaos game (tens of thousands of points per frame) builds a decaying, flame-style log-density histogram of the attractor. That histogram pours paint into the fluid, coloured by the IFS colour walk along the palette gradient. |
+| **Force** | Each map pulls the fluid toward its own image, `f(q) − q`. The pull is weighted by a softmax, so each map rules its own territory. **Pull → swirl** turns the pull 90° into vortices. **Orbit wind** pushes the fluid along the chaos game's jumps wherever the attractor is dense. |
+| **Feedback** | Applies the Hutchinson operator to the painting itself: `Y ← mix(Y, Σ pᵢ · Y(fᵢ⁻¹ p) / |det fᵢ|)`. This push-forward conserves mass, so paint folds into ever smaller copies of the attractor while the fluid keeps smearing it. Feedback uses only the affine part of each map; variations and symmetry are skipped there. |
+
+**Flow** adds a Pickover **gnarl field** (`x −= sin(y + tan(a·y))`, `y −= sin(x + tan(b·x))`), which is already divergence-free. It also adds curl-noise **turbulence**, vorticity confinement, momentum and paint fade.
+
+## The IFS
+
+- Up to 8 maps. Each is edited as rotate · scale · aspect · shear · flip + translate, followed by a flame-style variation: linear, sinusoidal, spherical, swirl, horseshoe, polar, bubble, julia or gnarl.
+- Raw matrices (Barnsley fern, maple…) import exactly through a QR decomposition.
+- Presets, random, mutate and fit.
+- n-fold symmetry and mirror.
+- **Drift**: the maps sway over time, so the attractor and its forces keep moving.
+- **Move tool**: drag the attractor around the board.
+
+## Paint and look
+
+- **Palette:** a gradient that the IFS colour walk runs along. Choose a built-in palette, edit the stops, pick from the shared **Iris** gradient library, or roll a random one.
+- **Mediums:**
+  - **Acrylic** (opaque) on any ground.
+  - **Ink** (a transparent glaze that multiplies the ground).
+  - **Light** (additive glow).
+- Relief and gloss come from paint thickness. There is also pigment granulation and canvas weave.
+- **Tools:** paint brush, push, swirl, move. ✦ **Stars** spatters toothbrush stars.
+- **Paint from an image:** lay any picture, or a shelf image, onto the board as wet paint and let the IFS stir it.
+- **Scenes:** ten one-tap starting points, from *Orion glow* to *Sumi gnarl*.
+
+## Export
+
+- PNG at 1–4× the paint resolution.
+- Video as **MP4** (MediaRecorder, or WebCodecs H.264 plus a built-in muxer) or **WebM**.
+- Files are named `Nephele YYMMDDHHmm.ext` by `snicker-ui.js`.
+- Save and load settings as JSON.
+- Shared image shelf: send the painting to other snicker02 apps.
+
+## Controls
+
+| | Desktop | Phone |
+|---|---|---|
+| Use the tool | drag | drag |
+| Zoom | wheel | pinch |
+| Pan | right / middle drag | two-finger drag |
+| Fit | F, double-click | double-tap |
+
+Keys: Space pause · C clear · V calm · S surprise · X stars · P PNG · 1–4 tools.
+
+## Build
+
+No build step and no dependencies. Plain ES modules on WebGL1. Float or half-float render targets are required, and bilinear filtering is done by hand, so no float-linear extension is needed.
+
+```
+index.html  main.js  styles.css  snicker-ui.js
+engine/  gl.js  fluid.js  shaders.js  ifs.js  palette.js  recorder.js
+ui/      tabs.js
+tests/   glsl.mjs (glslangValidator)  ifs.mjs (maths)  layout.py / shot.py (headless Chrome)
+```
+
+```
+node tests/glsl.mjs && node tests/ifs.mjs
+python3 -m http.server 8765 &  python3 tests/layout.py /tmp
+```
+
+## Changelog
+
+- **0.1.0** — first release: seed / force / feedback IFS layers, gnarl field, turbulence, three mediums, 10 scenes, 10 IFS presets, 12 palettes plus Iris, PNG / MP4 / WebM, shelf, phone layout, themes.
+
+## License
+
+MIT © 2026 Brad Stefanov (snicker02)
+
+---
+
+Created with help from Claude AI

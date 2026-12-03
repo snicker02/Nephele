@@ -1,0 +1,421 @@
+// Nephele — GLSL ES 1.00 sources (WebGL1).
+//
+// Fields (float / half-float RGBA, NEAREST — bilinear is done by hand, so no float-linear extension is needed):
+//   V   velocity   rg = velocity in velocity-grid texels per second
+//   P   pressure   r     D divergence   r     C curl   r
+//   Y   paint      rgb = Σ amount·OD (optical density, premultiplied)   a = amount of paint
+//   E   emitter    RGBA8 from the chaos game: rgb = pigment colour (sRGB), a = log density of the attractor
+//   W   wind       RGBA8: rg = mean orbit jump direction (0.5 = 0)
+//
+// Paint mixes like pigment: the colour of a mix is exp(-Σ a·OD / Σ a), the same Beer–Lambert model as Chysis.
+//
+// The IFS drives the paint three ways, all blended every step:
+//   seed      the attractor's density pours paint in (flame-style log density, coloured by the colour walk)
+//   force     each map pulls the fluid toward its own image (f(q) − q), optionally turned into swirl; plus a
+//             Pickover gnarl field and curl-noise turbulence; plus "orbit wind" along the chaos game's jumps
+//   feedback  the Hutchinson operator on the paint itself: Σ p_i · Y(f_i⁻¹ p) / |det f_i| (affine part)
+
+export const VERT = `
+attribute vec2 aPos;
+varying vec2 vUv;
+void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }
+`;
+
+const HEAD = `
+precision highp float;
+varying vec2 vUv;
+// manual bilinear in uv space (texture is NEAREST); res = texel count
+vec4 bl(sampler2D t, vec2 uv, vec2 res){
+  vec2 q = clamp(uv * res, vec2(0.5), res - 0.5) - 0.5;
+  vec2 i = floor(q); vec2 f = q - i;
+  vec2 px = 1.0 / res;
+  vec2 a0 = (i + 0.5) * px;
+  vec4 a = texture2D(t, a0), b = texture2D(t, a0 + vec2(px.x, 0.0));
+  vec4 c = texture2D(t, a0 + vec2(0.0, px.y)), d = texture2D(t, a0 + px);
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+`;
+
+const IFS = `
+#define MAXMAPS 8
+uniform vec4 uMA[MAXMAPS];   // a b c d
+uniform vec4 uMB[MAXMAPS];   // e f, variation weight, variation index
+uniform vec4 uIA[MAXMAPS];   // inverse linear part
+uniform vec4 uIB[MAXMAPS];   // inverse translation, 1/|det|, probability
+uniform float uMapN;
+uniform vec2 uIfsC, uIfsO;   // world = (q - c) * zoom + o
+uniform float uIfsZ;
+uniform vec2 uWorld;         // world half extents (aspect): uv -> world = (uv*2-1)*uWorld
+
+vec2 uv2w(vec2 uv){ return (uv * 2.0 - 1.0) * uWorld; }
+vec2 w2uv(vec2 w){ return (w / uWorld) * 0.5 + 0.5; }
+vec2 w2q(vec2 w){ return (w - uIfsO) / uIfsZ + uIfsC; }
+vec2 q2w(vec2 q){ return (q - uIfsC) * uIfsZ + uIfsO; }
+
+float tclamp(float x){ return clamp(tan(x), -4.0, 4.0); }
+vec2 variation(float k, vec2 p){
+  float r2 = max(dot(p, p), 1e-6), r = sqrt(r2);
+  if (k < 0.5) return p;
+  if (k < 1.5) return sin(p);
+  if (k < 2.5) return p / max(r2, 0.01);
+  if (k < 3.5) { float s = sin(r2), c = cos(r2); return vec2(p.x * s - p.y * c, p.x * c + p.y * s); }
+  if (k < 4.5) return vec2((p.x - p.y) * (p.x + p.y), 2.0 * p.x * p.y) / r;
+  if (k < 5.5) return vec2(atan(p.x, p.y) / 3.14159265, r - 1.0);
+  if (k < 6.5) return p * (4.0 / (r2 + 4.0));
+  if (k < 7.5) { float t = atan(p.x, p.y) * 0.5; return sqrt(r) * vec2(cos(t), sin(t)); }
+  return vec2(p.x - 0.35 * sin(p.y + tclamp(3.0 * p.y)), p.y - 0.35 * sin(p.x + tclamp(3.0 * p.x)));
+}
+vec2 applyMap(vec4 A, vec4 B, vec2 q){
+  vec2 p = vec2(A.x * q.x + A.y * q.y, A.z * q.x + A.w * q.y) + B.xy;
+  if (B.z > 0.0) p = mix(p, variation(B.w, p), B.z);
+  return p;
+}
+`;
+
+// ── external forces: IFS pull / swirl, gnarl field, curl-noise turbulence, orbit wind, tool ──
+export const FORCE = HEAD + IFS + `
+uniform sampler2D uV, uE, uW;
+uniform vec2 uVRes;
+uniform float uDt, uTime;
+uniform vec4 uIfsF;     // strength, swirl, sharpness, 0
+uniform vec4 uGnarl;    // strength, scale, a, b
+uniform vec2 uGnarlDrift;
+uniform vec3 uTurb;     // strength, scale, speed
+uniform float uWind;    // orbit wind strength
+uniform vec4 uTool;     // pos uv, radius (uv of short side), strength
+uniform vec4 uTool2;    // drag velocity (world / s), type (1 paint 2 push 3 swirl), 0
+uniform float uPxW;     // velocity texels per world unit
+
+float vn(vec2 x){
+  vec2 i = floor(x), f = x - i; f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + 1.0), f.x), f.y);
+}
+float fbm(vec2 p, float t){
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 3; i++) { s += a * vn(p + vec2(t * 0.7, -t * 0.5) * float(i + 1)); p = p * 2.03 + 17.1; a *= 0.5; }
+  return s;
+}
+
+void main(){
+  vec2 v = texture2D(uV, vUv).xy;
+  vec2 w = uv2w(vUv);
+  vec2 F = vec2(0.0);
+
+  // IFS: each map pulls toward its own image; the closest images win (softmax on the jump length)
+  if (uIfsF.x != 0.0 && uMapN > 0.5) {
+    vec2 q = w2q(w);
+    vec2 acc = vec2(0.0); float ws = 0.0;
+    for (int i = 0; i < MAXMAPS; i++) {
+      if (float(i) >= uMapN) break;
+      vec2 d = applyMap(uMA[i], uMB[i], q) - q;
+      float l2 = dot(d, d);
+      float wt = uIB[i].w * exp(-l2 * uIfsF.z);
+      vec2 dir = mix(d, vec2(-d.y, d.x), uIfsF.y);
+      acc += wt * dir; ws += wt;
+    }
+    vec2 f = acc / max(ws, 1e-6) * uIfsZ;
+    float l = length(f);
+    if (l > 1.5) f *= 1.5 / l;
+    F += f * uIfsF.x;
+  }
+  // Pickover gnarl: x -= sin(y + tan(a y)),  y -= sin(x + tan(b x)) — divergence-free as it stands
+  if (uGnarl.x != 0.0) {
+    vec2 g = w * uGnarl.y + uGnarlDrift;
+    F += uGnarl.x * vec2(-sin(g.y + tclamp(uGnarl.z * g.y)), sin(g.x + tclamp(uGnarl.w * g.x)));
+  }
+  // curl noise turbulence
+  if (uTurb.x != 0.0) {
+    vec2 p = w * uTurb.y; float e = 0.05, t = uTime * uTurb.z;
+    float n1 = fbm(p + vec2(0.0, e), t), n2 = fbm(p - vec2(0.0, e), t);
+    float n3 = fbm(p + vec2(e, 0.0), t), n4 = fbm(p - vec2(e, 0.0), t);
+    F += uTurb.x * vec2(n1 - n2, -(n3 - n4)) / (2.0 * e) * 0.6;
+  }
+  // orbit wind: the fluid is pushed along the chaos game's jumps, where the attractor is dense
+  if (uWind != 0.0) {
+    vec4 e = texture2D(uE, vUv);
+    vec2 dir = texture2D(uW, vUv).xy * 2.0 - 1.0;
+    F += uWind * dir * e.a;
+  }
+  // tools
+  if (uTool2.z > 0.5) {
+    vec2 d = (vUv - uTool.xy) * uWorld * 2.0;   // world units
+    float R = max(uTool.z, 1e-3);
+    float fall = exp(-dot(d, d) / (R * R));
+    if (uTool2.z < 2.5) F += uTool2.xy * fall * uTool.w * 6.0;
+    else { float r = length(d); F += vec2(-d.y, d.x) / max(r, 1e-3) * fall * uTool.w * 2.5 * smoothstep(0.0, 0.3 * R, r); }
+  }
+  v += F * uPxW * uDt;
+  gl_FragColor = vec4(v, 0.0, 1.0);
+}
+`;
+
+export const CURL = HEAD + `
+uniform sampler2D uV; uniform vec2 uPx;
+void main(){
+  float L = texture2D(uV, vUv - vec2(uPx.x, 0.0)).y, R = texture2D(uV, vUv + vec2(uPx.x, 0.0)).y;
+  float T = texture2D(uV, vUv + vec2(0.0, uPx.y)).x, B = texture2D(uV, vUv - vec2(0.0, uPx.y)).x;
+  gl_FragColor = vec4(0.5 * (R - L - T + B), 0.0, 0.0, 1.0);
+}
+`;
+
+export const VORT = HEAD + `
+uniform sampler2D uV, uC; uniform vec2 uPx; uniform float uCurl, uDt;
+void main(){
+  float L = texture2D(uC, vUv - vec2(uPx.x, 0.0)).x, R = texture2D(uC, vUv + vec2(uPx.x, 0.0)).x;
+  float T = texture2D(uC, vUv + vec2(0.0, uPx.y)).x, B = texture2D(uC, vUv - vec2(0.0, uPx.y)).x;
+  float C = texture2D(uC, vUv).x;
+  vec2 f = 0.5 * vec2(abs(T) - abs(B), abs(R) - abs(L));
+  f /= length(f) + 1e-4;
+  f *= uCurl * C; f.y *= -1.0;
+  vec2 v = texture2D(uV, vUv).xy + f * uDt;
+  v = clamp(v, vec2(-1000.0), vec2(1000.0));
+  gl_FragColor = vec4(v, 0.0, 1.0);
+}
+`;
+
+export const DIV = HEAD + `
+uniform sampler2D uV; uniform vec2 uPx;
+void main(){
+  vec2 C = texture2D(uV, vUv).xy;
+  float L = texture2D(uV, vUv - vec2(uPx.x, 0.0)).x, R = texture2D(uV, vUv + vec2(uPx.x, 0.0)).x;
+  float T = texture2D(uV, vUv + vec2(0.0, uPx.y)).y, B = texture2D(uV, vUv - vec2(0.0, uPx.y)).y;
+  // walls: reflect the normal velocity
+  if (vUv.x - uPx.x < 0.0) L = -C.x;
+  if (vUv.x + uPx.x > 1.0) R = -C.x;
+  if (vUv.y + uPx.y > 1.0) T = -C.y;
+  if (vUv.y - uPx.y < 0.0) B = -C.y;
+  gl_FragColor = vec4(0.5 * (R - L + T - B), 0.0, 0.0, 1.0);
+}
+`;
+
+export const SCALE = HEAD + `
+uniform sampler2D uSrcT; uniform float uK;
+void main(){ gl_FragColor = texture2D(uSrcT, vUv) * uK; }
+`;
+
+export const JACOBI = HEAD + `
+uniform sampler2D uP, uD; uniform vec2 uPx;
+void main(){
+  float L = texture2D(uP, vUv - vec2(uPx.x, 0.0)).x, R = texture2D(uP, vUv + vec2(uPx.x, 0.0)).x;
+  float T = texture2D(uP, vUv + vec2(0.0, uPx.y)).x, B = texture2D(uP, vUv - vec2(0.0, uPx.y)).x;
+  float d = texture2D(uD, vUv).x;
+  gl_FragColor = vec4((L + R + B + T - d) * 0.25, 0.0, 0.0, 1.0);
+}
+`;
+
+export const GRAD = HEAD + `
+uniform sampler2D uP, uV; uniform vec2 uPx;
+void main(){
+  float L = texture2D(uP, vUv - vec2(uPx.x, 0.0)).x, R = texture2D(uP, vUv + vec2(uPx.x, 0.0)).x;
+  float T = texture2D(uP, vUv + vec2(0.0, uPx.y)).x, B = texture2D(uP, vUv - vec2(0.0, uPx.y)).x;
+  vec2 v = texture2D(uV, vUv).xy - vec2(R - L, T - B);
+  gl_FragColor = vec4(v, 0.0, 1.0);
+}
+`;
+
+// semi-Lagrangian velocity self-advection (midpoint) with dissipation
+export const ADVV = HEAD + `
+uniform sampler2D uV; uniform vec2 uVRes; uniform float uDt, uKeep;
+void main(){
+  vec2 px = 1.0 / uVRes;
+  vec2 v0 = texture2D(uV, vUv).xy;
+  vec2 v1 = bl(uV, vUv - 0.5 * uDt * v0 * px, uVRes).xy;
+  vec2 v = bl(uV, vUv - uDt * v1 * px, uVRes).xy;
+  gl_FragColor = vec4(v * uKeep, 0.0, 1.0);
+}
+`;
+
+// paint sources + feedback (before advection)
+export const DYEFX = HEAD + IFS + `
+uniform sampler2D uY, uE;
+uniform vec2 uYRes;
+uniform float uDt;
+uniform vec2 uSeed;      // strength, contrast unused (0)
+uniform float uFeed;     // feedback mix per second
+uniform float uBleed;    // pigment diffusion
+uniform float uKeep;     // fade per step
+uniform float uMaxA;
+uniform vec4 uTool;      // pos uv, radius world, strength
+uniform vec4 uTool2;     // vel, type, 0
+uniform vec3 uToolOD;    // brush pigment
+
+vec3 od(vec3 c){ vec3 l = pow(max(c, 0.0), vec3(2.2)); return -log(clamp(l, 0.004, 0.9995)); }
+
+void main(){
+  vec2 px = 1.0 / uYRes;
+  vec4 y = texture2D(uY, vUv);
+  if (uBleed > 0.0) {
+    vec4 nb = texture2D(uY, vUv + vec2(px.x, 0.0)) + texture2D(uY, vUv - vec2(px.x, 0.0))
+            + texture2D(uY, vUv + vec2(0.0, px.y)) + texture2D(uY, vUv - vec2(0.0, px.y));
+    y += uBleed * (nb - 4.0 * y);
+  }
+  // feedback: Hutchinson operator on the paint (mass-conserving push-forward of each map)
+  if (uFeed > 0.0 && uMapN > 0.5) {
+    vec2 q = w2q(uv2w(vUv));
+    vec4 h = vec4(0.0);
+    for (int i = 0; i < MAXMAPS; i++) {
+      if (float(i) >= uMapN) break;
+      vec4 A = uIA[i], B = uIB[i];
+      vec2 qi = vec2(A.x * q.x + A.y * q.y, A.z * q.x + A.w * q.y) + B.xy;
+      vec2 uv = w2uv(q2w(qi));
+      if (uv.x > 0.0 && uv.y > 0.0 && uv.x < 1.0 && uv.y < 1.0) h += B.w * B.z * bl(uY, uv, uYRes);
+    }
+    y = mix(y, h, clamp(uFeed * uDt, 0.0, 0.5));
+  }
+  // seed: the attractor pours paint in
+  if (uSeed.x > 0.0) {
+    vec4 e = texture2D(uE, vUv);
+    float amt = e.a * uSeed.x * uDt;
+    y += vec4(od(e.rgb) * amt, amt);
+  }
+  // brush
+  if (uTool2.z > 0.5 && uTool2.z < 1.5) {
+    vec2 d = (vUv - uTool.xy) * uWorld * 2.0;
+    float R = max(uTool.z, 1e-3);
+    float amt = exp(-dot(d, d) / (0.35 * R * R)) * uTool.w * 3.0 * uDt;
+    y += vec4(uToolOD * amt, amt);
+  }
+  y *= uKeep;
+  if (y.a > uMaxA) y *= uMaxA / y.a;
+  y = max(y, 0.0);
+  gl_FragColor = y;
+}
+`;
+
+// MacCormack paint advection (keeps filaments sharp). Predictor -> X, corrector clamps to the departure cell.
+export const ADVY = HEAD + `
+uniform sampler2D uV, uY; uniform vec2 uVRes, uYRes; uniform float uDt, uDir;
+vec2 vel(vec2 uv){ return bl(uV, uv, uVRes).xy / uVRes; }   // uv per second
+void main(){
+  vec2 v0 = vel(vUv);
+  vec2 v1 = vel(vUv - 0.5 * uDt * uDir * v0);
+  gl_FragColor = bl(uY, vUv - uDt * uDir * v1, uYRes);
+}
+`;
+export const MCC = HEAD + `
+uniform sampler2D uV, uY, uYh, uYb; uniform vec2 uVRes, uYRes; uniform float uDt;
+vec2 vel(vec2 uv){ return bl(uV, uv, uVRes).xy / uVRes; }
+void main(){
+  vec2 v0 = vel(vUv);
+  vec2 v1 = vel(vUv - 0.5 * uDt * v0);
+  vec2 dep = vUv - uDt * v1;
+  vec4 fh = texture2D(uYh, vUv);
+  vec4 r = fh + 0.5 * (texture2D(uY, vUv) - texture2D(uYb, vUv));
+  vec2 px = 1.0 / uYRes;
+  vec2 q = clamp(dep * uYRes, vec2(0.5), uYRes - 0.5) - 0.5;
+  vec2 a0 = (floor(q) + 0.5) * px;
+  vec4 a = texture2D(uY, a0), b = texture2D(uY, a0 + vec2(px.x, 0.0)), c = texture2D(uY, a0 + vec2(0.0, px.y)), d = texture2D(uY, a0 + px);
+  gl_FragColor = max(clamp(r, min(min(a, b), min(c, d)), max(max(a, b), max(c, d))), 0.0);
+}
+`;
+
+// spatter / splats: up to 16 dots of one pigment
+export const SPLAT = HEAD + `
+uniform sampler2D uY; uniform vec2 uWorld;
+uniform vec4 uPts[16];   // uv.xy, radius (world), amount
+uniform float uPtN;
+uniform vec3 uOD;
+void main(){
+  vec4 y = texture2D(uY, vUv);
+  for (int i = 0; i < 16; i++) {
+    if (float(i) >= uPtN) break;
+    vec4 p = uPts[i];
+    vec2 d = (vUv - p.xy) * uWorld * 2.0;
+    float k = (1.0 - smoothstep(0.55 * p.z, p.z, length(d))) * p.w;
+    y += vec4(uOD * k, k);
+  }
+  gl_FragColor = y;
+}
+`;
+
+// lay an image onto the board as wet paint
+export const IMAGE = HEAD + `
+uniform sampler2D uY, uImg; uniform float uMix, uAmt;
+void main(){
+  vec4 y = texture2D(uY, vUv);
+  vec4 c = texture2D(uImg, vec2(vUv.x, 1.0 - vUv.y));
+  vec3 l = pow(max(c.rgb, 0.0), vec3(2.2));
+  vec3 od = -log(clamp(l, 0.004, 0.9995));
+  float k = uMix * c.a;
+  gl_FragColor = mix(y, vec4(od * uAmt, uAmt), k);
+}
+`;
+
+export const COPY = HEAD + `
+uniform sampler2D uSrcT;
+void main(){ gl_FragColor = texture2D(uSrcT, vUv); }
+`;
+export const RESAMPLE = HEAD + `
+uniform sampler2D uSrcT; uniform vec2 uSrcRes;
+void main(){ gl_FragColor = bl(uSrcT, vUv, uSrcRes); }
+`;
+
+export const RENDER = HEAD + `
+uniform sampler2D uY;
+uniform vec2 uYRes, uCanvas;
+uniform vec3 uView;        // sim px per canvas px, centre (sim px)
+uniform float uExport;
+uniform float uMedium;     // 0 acrylic (opaque), 1 ink (glaze), 2 light (additive)
+uniform float uHide, uBump, uGloss, uLight, uGrain, uWeave, uGlow, uExposure;
+uniform vec3 uGround, uBg; // sRGB
+uniform vec4 uCursor;      // centre (sim px), radius (sim px), alpha
+
+vec3 toLin(vec3 c){ return pow(max(c, 0.0), vec3(2.2)); }
+float hgt(vec2 p){ float a = bl(uY, p / uYRes, uYRes).a; return log(1.0 + 4.0 * a) / 4.0; }
+float vnoise(vec2 x){
+  vec2 i = floor(x), f = x - i; f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + 1.0), f.x), f.y);
+}
+
+void main(){
+  vec2 fc = gl_FragCoord.xy;
+  vec2 sp; float pxs;
+  if (uExport > 0.5) { pxs = uYRes.x / uCanvas.x; sp = fc * pxs; }
+  else { pxs = uView.x; sp = (fc - 0.5 * uCanvas) * pxs + uView.yz; }
+  vec2 d0 = abs(sp - 0.5 * uYRes) - 0.5 * uYRes;
+  float sd = length(max(d0, 0.0)) + min(max(d0.x, d0.y), 0.0);
+  float mask = clamp(0.5 - sd / pxs, 0.0, 1.0);
+  vec3 col = toLin(uBg);
+  if (mask > 0.0) {
+    vec2 spc = clamp(sp, vec2(0.5), uYRes - 0.5);
+    vec4 y = bl(uY, spc / uYRes, uYRes);
+    float a = max(y.a, 0.0);
+    // canvas weave + pigment granulation (settles in the weave where paint is thin)
+    float weave = 0.5 + 0.5 * sin(spc.x * 1.9) * sin(spc.y * 1.9);
+    float gr = vnoise(spc * 0.9) * 0.6 + vnoise(spc * 2.7) * 0.4;
+    vec3 ground = toLin(uGround) * (1.0 - uWeave * 0.06 * (1.0 - weave));
+    float aG = a * (1.0 + uGrain * (gr - 0.5) * 1.6 * (1.0 - smoothstep(0.2, 2.0, a)));
+    aG = max(aG, 0.0);
+    vec3 pig = exp(-y.rgb / max(a, 1e-4));            // mixed pigment colour (linear reflectance)
+    vec3 kOD = y.rgb * (aG / max(a, 1e-4));
+    float cover = 1.0 - exp(-aG * uHide);
+    vec3 paint;
+    if (uMedium < 0.5) paint = mix(ground, pig, cover);
+    else if (uMedium < 1.5) paint = ground * exp(-kOD * uHide * 0.5);
+    else paint = ground + pig * cover * uGlow + pig * pig * pow(cover, 3.0) * uGlow * 0.6;
+    // relief
+    float e = max(1.0, pxs) * 1.5;
+    float gx = (hgt(spc + vec2(e, 0.0)) - hgt(spc - vec2(e, 0.0))) / (2.0 * e);
+    float gy = (hgt(spc + vec2(0.0, e)) - hgt(spc - vec2(0.0, e))) / (2.0 * e);
+    vec3 n = normalize(vec3(-gx * uBump * 40.0, -gy * uBump * 40.0, 1.0));
+    vec3 L = normalize(vec3(cos(uLight), sin(uLight), 1.3));
+    vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
+    float diff = 0.86 + 0.2 * dot(n, L);
+    float wet = smoothstep(0.02, 0.4, a);
+    float spec = pow(max(dot(n, H), 0.0), mix(12.0, 140.0, uGloss)) * uGloss * 0.6 * wet;
+    vec3 c = paint * diff + spec;
+    c *= uExposure;
+    col = mix(col, c, mask);
+  }
+  float alpha = 1.0;
+  if (uExport > 0.5) alpha = 1.0;
+  col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+  if (uExport < 0.5 && uCursor.w > 0.0) {
+    float dr = abs(length(sp - uCursor.xy) - uCursor.z) / pxs;
+    col = mix(col, vec3(0.0), uCursor.w * 0.55 * (1.0 - smoothstep(1.0, 2.4, dr)));
+    col = mix(col, vec3(1.0), uCursor.w * 0.9 * (1.0 - smoothstep(0.3, 1.1, dr)));
+  }
+  gl_FragColor = vec4(col, alpha);
+}
+`;

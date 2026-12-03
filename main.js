@@ -1,0 +1,611 @@
+// Nephele — IFS fluid painting. Brad Stefanov (snicker02), MIT.
+import { Fluid } from './engine/fluid.js?v=0.1.0';
+import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.1.0';
+import { PALETTES, buildLut, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.1.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=0.1.0';
+import { initTabs } from './ui/tabs.js?v=0.1.0';
+
+const VERSION = '0.1.0';
+const KEY = 'nephele.settings.v1';
+const $ = (id) => document.getElementById(id);
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+const DEFAULTS = {
+  res: 768, shape: '1:1', speed: 1, iters: 20,
+  seed: 1.2, seedPts: 40, seedKeep: 0.85, contrast: 1.2,
+  ifsForce: 0.5, ifsSwirl: 0.5, ifsSharp: 1.5, wind: 0.5, feedback: 0,
+  gnarl: 0, gnarlScale: 3, gnarlA: 3, gnarlB: 3, gnarlFlow: 0.2,
+  turb: 0.35, turbScale: 1.5, turbSpeed: 0.25,
+  curl: 5, velKeep: 0.992, paintKeep: 0.9997, bleed: 0.15,
+  medium: 0, ground: '#0b0c12', bg: '#08080b', hide: 1.6, glow: 1, exposure: 1, bump: 0.6, gloss: 0.35, light: 45, grain: 0.35, weave: 0.4,
+  tool: 'paint', toolSize: 0.08, toolStrength: 0.6, brushColor: '#f4eee0', starColor: '#fff6e6', starN: 160,
+  palName: 'Orion', palette: clone(PALETTES.Orion),
+  ifsName: 'Twin vortex', ifs: null,
+  pngScale: 2, recFmt: 'mp4', recFps: 30, mbps: 12,
+};
+
+// ── scenes: IFS + palette + flow + look, on a clean board ──
+const DARK = { medium: 0, ground: '#0b0c12' };
+const SCENES = {
+  'Orion glow': { ifs: 'Twin vortex', pal: 'Orion', set: { ...DARK, seed: 1.4, ifsForce: 0.6, ifsSwirl: 0.7, turb: 0.35, curl: 6, gnarl: 0, feedback: 0, wind: 0.5 } },
+  'Pillars in ink': { ifs: 'Barnsley fern', pal: 'Pillars', set: { medium: 1, ground: '#f1e9d6', hide: 1.4, seed: 0.9, ifsForce: 0.25, ifsSwirl: 0.2, turb: 0.3, curl: 4, gnarl: 0, feedback: 0, wind: 0.6, grain: 0.6 } },
+  'Crab gnarls': { ifs: 'Gnarl knot', pal: 'Crab', set: { ...DARK, seed: 0.9, paintKeep: 0.9985, ifsForce: 0.2, gnarl: 0.6, gnarlScale: 2.6, gnarlA: 3, gnarlB: 2.4, turb: 0.1, curl: 5, feedback: 0, wind: 0.3 } },
+  'Veil filaments': { ifs: 'Horseshoe veil', pal: 'Veil', set: { medium: 2, ground: '#05060b', glow: 1.2, seed: 1.1, ifsForce: 0.3, ifsSwirl: 0.4, wind: 1.0, curl: 4, turb: 0.2, gnarl: 0, feedback: 0 } },
+  'Spiral galaxy': { ifs: 'Spiral arm', ifsOver: { sym: 2 }, pal: 'Helix', set: { ...DARK, seed: 1.3, ifsForce: 0.8, ifsSwirl: 1, turb: 0.2, curl: 6, gnarl: 0, feedback: 0, wind: 0.4 } },
+  'Gnarl river': { ifs: 'Dragon', pal: 'Gnarl bark', set: { medium: 0, ground: '#140d08', seed: 0.7, paintKeep: 0.999, ifsForce: 0.1, gnarl: 1.2, gnarlScale: 4, gnarlA: 3, gnarlB: 3, gnarlFlow: 0.3, turb: 0.05, curl: 3, feedback: 0, wind: 0.2 } },
+  'Crystal echo': { ifs: 'Crystal', pal: 'Ice', set: { medium: 2, ground: '#05070d', glow: 1, seed: 0.8, ifsForce: 0.2, ifsSwirl: 0.6, feedback: 1.2, turb: 0.15, curl: 5, gnarl: 0, wind: 0.3 } },
+  'Fern echo': { ifs: 'Barnsley fern', pal: 'Absinthe', set: { medium: 1, ground: '#f6f2e8', hide: 1.6, seed: 0.5, ifsForce: 0.1, feedback: 1.6, turb: 0.08, curl: 3, gnarl: 0, wind: 0.4 } },
+  'Bubble nebula': { ifs: 'Bubble cloud', pal: 'Fire opal', set: { ...DARK, seed: 1.4, ifsForce: 0.5, ifsSwirl: -0.5, turb: 0.4, curl: 8, gnarl: 0, feedback: 0, wind: 0.6 } },
+  'Sumi gnarl': { ifs: 'Maple', pal: 'Sumi', set: { medium: 1, ground: '#efe8da', hide: 2.2, seed: 0.8, ifsForce: 0.2, gnarl: 0.6, gnarlScale: 5, turb: 0.1, curl: 2, feedback: 0.2, wind: 0.3, grain: 0.8 } },
+};
+
+// ── state ──
+let P;
+function load() {
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { s = null; }
+  P = clone(DEFAULTS);
+  if (s && typeof s === 'object') for (const k of Object.keys(DEFAULTS)) if (k in s) P[k] = s[k];
+  if (!P.ifs || !Array.isArray(P.ifs.maps) || !P.ifs.maps.length) P.ifs = Object.assign(makeIfs(P.ifsName), { zoomMul: 1, fitted: false });
+  if (P.ifs.zoomMul == null) P.ifs.zoomMul = 1;
+}
+let saveT = 0;
+function persist() {
+  clearTimeout(saveT);
+  saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) { /* full / private */ } }, 300);
+}
+const getK = (k) => k.split('.').reduce((o, p) => (o == null ? o : o[p]), P);
+function setK(k, v) { const ps = k.split('.'); let o = P; for (let i = 0; i < ps.length - 1; i++) o = o[ps[i]]; o[ps[ps.length - 1]] = v; }
+
+// ── GL ──
+const canvas = $('gl');
+let gl, fluid, hist, lut, rec;
+let view = { scale: 1, cx: 0, cy: 0 };
+let paused = false, simT = 0;
+
+function fatal(msg) { const f = $('fatal'); f.textContent = msg; f.hidden = false; }
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2200);
+}
+
+function dims() {
+  const [a, b] = P.shape.split(':').map(Number);
+  const r = P.res;
+  return a >= b ? [r, Math.round(r * b / a)] : [Math.round(r * a / b), r];
+}
+function aspect() { const T = fluid.T; return T.yw / T.yh; }
+function allocate(keep) {
+  const [w, h] = dims();
+  const T = fluid.setup(w, h, keep);
+  hist = new Hist(T.vw, T.vh);
+  if (!P.ifs.fitted) refit();
+  fitView();
+}
+function refit() { fit(P.ifs, fluid ? aspect() : 1); P.ifs.fitted = true; hist && hist.clear(); persist(); }
+function ifsView() { const f = P.ifs; return { c: f.c, o: f.o, zoom: f.zoom * (f.zoomMul || 1), sym: f.sym, mirror: f.mirror, colorSpeed: f.colorSpeed }; }
+
+function sizeCanvas() {
+  const r = $('view').getBoundingClientRect();
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = Math.max(2, Math.round(r.width * dpr)), h = Math.max(2, Math.round(r.height * dpr));
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; fitView(); }
+}
+function fitView() {
+  if (!fluid || !fluid.T) return;
+  const T = fluid.T, cw = canvas.width, ch = canvas.height;
+  view.scale = Math.max(T.yw / cw, T.yh / ch) * 1.04;
+  view.cx = T.yw / 2; view.cy = T.yh / 2;
+}
+
+function look(cursor) {
+  return {
+    medium: +P.medium, hide: P.hide, bump: P.bump, gloss: P.gloss, light: P.light * Math.PI / 180,
+    grain: P.grain, weave: P.weave, glow: P.glow, exposure: P.exposure,
+    ground: hex2rgb(P.ground), bg: hex2rgb(P.bg), cursor,
+  };
+}
+
+// ── pointer / tools ──
+const ptrs = new Map();
+let stroke = null, gesture = null, hover = null, lastTap = { t: 0, x: 0, y: 0 }, lastDouble = 0;
+function toSim(x, y) {
+  const r = canvas.getBoundingClientRect();
+  const dpr = canvas.width / r.width;
+  const fx = (x - r.left) * dpr, fy = (y - r.top) * dpr;
+  return [(fx - canvas.width / 2) * view.scale + view.cx, (canvas.height / 2 - fy) * view.scale + view.cy];
+}
+function simToWorld(sp) {
+  const T = fluid.T, m = Math.min(T.yw, T.yh);
+  return [(sp[0] - T.yw / 2) / (m / 2), (sp[1] - T.yh / 2) / (m / 2)];
+}
+function toolState() {
+  if (!stroke || stroke.type === 'move') return null;
+  const T = fluid.T;
+  return {
+    type: stroke.type, x: stroke.sp[0] / T.yw, y: stroke.sp[1] / T.yh, r: P.toolSize, strength: P.toolStrength,
+    vx: stroke.vx, vy: stroke.vy, od: rgb2od(hex2rgb(P.brushColor)),
+  };
+}
+function onDown(e) {
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* synthetic or already released */ }
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 2) {
+    stroke = null;
+    const [a, b] = [...ptrs.values()];
+    gesture = { d: Math.hypot(a.x - b.x, a.y - b.y), m: [(a.x + b.x) / 2, (a.y + b.y) / 2], scale: view.scale, cx: view.cx, cy: view.cy };
+    return;
+  }
+  if (ptrs.size > 2) return;
+  if (e.button === 1 || e.button === 2) { gesture = { pan: true, x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy }; return; }
+  const sp = toSim(e.clientX, e.clientY);
+  stroke = { type: P.tool, sp, w: simToWorld(sp), t: performance.now(), vx: 0, vy: 0, x0: e.clientX, y0: e.clientY, t0: performance.now() };
+}
+function onMove(e) {
+  if (e.pointerType === 'mouse') hover = toSim(e.clientX, e.clientY);
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (gesture && gesture.pan) {
+    const r = canvas.getBoundingClientRect(), dpr = canvas.width / r.width;
+    view.cx = gesture.cx - (e.clientX - gesture.x) * dpr * view.scale;
+    view.cy = gesture.cy + (e.clientY - gesture.y) * dpr * view.scale;
+    return;
+  }
+  if (gesture && ptrs.size >= 2) {
+    const [a, b] = [...ptrs.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y), m = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+    const r = canvas.getBoundingClientRect(), dpr = canvas.width / r.width;
+    view.scale = Math.min(8, Math.max(0.05, gesture.scale * gesture.d / Math.max(d, 1)));
+    // keep the point under the starting midpoint, then pan with the midpoint
+    const fx0 = (gesture.m[0] - r.left) * dpr - canvas.width / 2, fy0 = canvas.height / 2 - (gesture.m[1] - r.top) * dpr;
+    const sx = fx0 * gesture.scale + gesture.cx, sy = fy0 * gesture.scale + gesture.cy;
+    const fx1 = (m[0] - r.left) * dpr - canvas.width / 2, fy1 = canvas.height / 2 - (m[1] - r.top) * dpr;
+    view.cx = sx - fx1 * view.scale; view.cy = sy - fy1 * view.scale;
+    return;
+  }
+  if (!stroke) return;
+  const sp = toSim(e.clientX, e.clientY), w = simToWorld(sp), now = performance.now();
+  const dt = Math.max(1, now - stroke.t) / 1000;
+  const vx = (w[0] - stroke.w[0]) / dt, vy = (w[1] - stroke.w[1]) / dt;
+  stroke.vx = stroke.vx * 0.5 + Math.max(-6, Math.min(6, vx)) * 0.5;
+  stroke.vy = stroke.vy * 0.5 + Math.max(-6, Math.min(6, vy)) * 0.5;
+  if (stroke.type === 'move') {
+    const f = P.ifs;
+    f.o = [f.o[0] + (w[0] - stroke.w[0]), f.o[1] + (w[1] - stroke.w[1])];
+    persist();
+  }
+  stroke.sp = sp; stroke.w = w; stroke.t = now;
+}
+function onUp(e) {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.delete(e.pointerId);
+  const now = performance.now();
+  if (stroke && e.type === 'pointerup' && now - stroke.t0 < 250 && Math.hypot(e.clientX - stroke.x0, e.clientY - stroke.y0) < 12) {
+    if (now - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30 && now - lastDouble > 400) {
+      lastDouble = now; lastTap.t = 0; fitView();
+    } else lastTap = { t: now, x: e.clientX, y: e.clientY };
+  }
+  if (ptrs.size < 2 && gesture && !gesture.pan) gesture = null;
+  if (ptrs.size === 0) { stroke = null; gesture = null; }
+}
+function onWheel(e) {
+  e.preventDefault();
+  const before = toSim(e.clientX, e.clientY);
+  view.scale = Math.min(8, Math.max(0.05, view.scale * Math.exp(e.deltaY * 0.0015)));
+  const after = toSim(e.clientX, e.clientY);
+  view.cx += before[0] - after[0]; view.cy += before[1] - after[1];
+}
+
+// ── actions ──
+function clearBoard() { fluid.clearAll(); hist.clear(); }
+function setTool(t) {
+  P.tool = t;
+  for (const b of document.querySelectorAll('#tools button')) b.classList.toggle('on', b.dataset.tool === t);
+  persist();
+}
+function setPalette(stops, name) {
+  P.palette = clone(stops); P.palName = name || 'Custom';
+  lut = buildLut(P.palette);
+  renderPalette(); renderMaps(); persist();
+}
+function setIfs(ifs, name) {
+  P.ifs = Object.assign(makeIfs(name || 'Sierpinski'), ifs, { zoomMul: 1, fitted: false });
+  P.ifsName = name || 'Custom';
+  refit(); renderMaps(); syncUI(); persist();
+}
+// scene keys reset to their defaults first, so every scene looks the same however you got there
+const SCENE_KEYS = ['speed', 'seed', 'seedPts', 'seedKeep', 'contrast', 'ifsForce', 'ifsSwirl', 'ifsSharp', 'wind', 'feedback',
+  'gnarl', 'gnarlScale', 'gnarlA', 'gnarlB', 'gnarlFlow', 'turb', 'turbScale', 'turbSpeed', 'curl', 'velKeep', 'paintKeep', 'bleed',
+  'medium', 'ground', 'hide', 'glow', 'exposure', 'bump', 'gloss', 'light', 'grain', 'weave'];
+function runScene(name) {
+  const sc = SCENES[name]; if (!sc) return;
+  for (const k of SCENE_KEYS) P[k] = DEFAULTS[k];
+  Object.assign(P, sc.set);
+  setPalette(PALETTES[sc.pal], sc.pal);
+  setIfs(Object.assign(makeIfs(sc.ifs), sc.ifsOver || {}), sc.ifs);
+  clearBoard(); syncUI(); persist();
+  toast(name);
+}
+function surprise() {
+  const R = Math.random;
+  setPalette(randomPalette(), 'Custom');
+  setIfs(Object.assign(makeIfs('Sierpinski'), randomIfs(), { drift: 0.1 + R() * 0.5 }), 'Random');
+  const dark = R() < 0.65;
+  Object.assign(P, {
+    medium: dark ? (R() < 0.7 ? 0 : 2) : 1, ground: dark ? rgb2hex(R() * 0.06, R() * 0.06, 0.03 + R() * 0.08) : rgb2hex(0.9 + R() * 0.08, 0.88 + R() * 0.08, 0.82 + R() * 0.1),
+    seed: 0.8 + R() * 0.8, ifsForce: R() * 1.0, ifsSwirl: R() * 2 - 1, wind: R() * 1, feedback: R() < 0.3 ? R() * 0.8 : 0,
+    gnarl: R() < 0.4 ? R() * 1.2 : 0, gnarlScale: 1.5 + R() * 5, gnarlA: 1 + R() * 4, gnarlB: 1 + R() * 4,
+    turb: R() * 0.5, curl: 2 + R() * 30,
+  });
+  clearBoard(); syncUI(); persist();
+}
+function spatter() {
+  const T = fluid.T, R = Math.random, pts = [];
+  const n = P.starN | 0;
+  for (let i = 0; i < n; i++) {
+    const big = R() < 0.06;
+    pts.push([R(), R(), (big ? 0.01 : 0.0025) + 0.008 * Math.pow(R(), 4), (big ? 2.5 : 0.8) + 2 * R() * R()]);
+  }
+  fluid.splat(pts, rgb2od(hex2rgb(P.starColor)));
+}
+async function paintFromFile(file) {
+  const bmp = await createImageBitmap(file);
+  fluid.paintImage(bmp, 1, 1.4);
+  if (bmp.close) bmp.close();
+  toast('Laid on the board as wet paint');
+}
+function boardCanvas(scale) {
+  const px = fluid.exportPixels(scale, look());
+  const c = document.createElement('canvas'); c.width = px.width; c.height = px.height;
+  c.getContext('2d').putImageData(new ImageData(px.data, px.width, px.height), 0, 0);
+  return c;
+}
+function boardBlob(scale) { return new Promise(res => boardCanvas(scale).toBlob(res, 'image/png')); }
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+async function savePng() {
+  try { download(await boardBlob(+P.pngScale), 'nephele.png'); } catch (e) { toast('PNG failed: ' + e.message); }
+}
+async function toggleRec() {
+  if (rec && rec.active) {
+    try {
+      const blob = await rec.stop();
+      if (blob) download(blob, 'nephele.' + (P.recFmt === 'mp4' ? 'mp4' : 'webm'));
+    } catch (e) { toast('Recording failed: ' + e.message); }
+    recUI(false);
+    return;
+  }
+  try {
+    rec = new Recorder(canvas);
+    await rec.start(P.recFmt, +P.recFps, P.mbps);
+    recUI(true);
+  } catch (e) { toast(e.message); recUI(false); }
+}
+function recUI(on) {
+  for (const id of ['bRec', 'bRec2']) { $(id).classList.toggle('recording', on); $(id).textContent = on ? '■ Stop' : (id === 'bRec' ? '● Rec' : '● Record'); }
+  $('recbadge').hidden = !on;
+}
+
+// ── UI ──
+function fmt(v, step) {
+  const d = step >= 1 ? 0 : Math.min(4, Math.max(0, Math.ceil(-Math.log10(step))));
+  return (+v).toFixed(d);
+}
+function bindRange(inp, get, set) {
+  const out = inp.parentElement.querySelector('output');
+  const show = () => { if (out) out.textContent = fmt(inp.value, +inp.step || 0.01); };
+  inp.value = get(); show();
+  inp.addEventListener('input', () => { set(+inp.value); show(); persist(); });
+  inp._sync = () => { inp.value = get(); show(); };
+}
+function syncUI() {
+  for (const el of document.querySelectorAll('#panel [data-k]')) {
+    if (el.type === 'checkbox') el.checked = !!getK(el.dataset.k);
+    else if (el._sync) el._sync();
+  }
+  $('medium').value = String(P.medium); $('ground').value = P.ground; $('bgColor').value = P.bg;
+  $('shape').value = P.shape; $('res').value = String(P.res);
+  $('pngScale').value = String(P.pngScale); $('recFmt').value = P.recFmt; $('recFps').value = String(P.recFps);
+  $('brushColor').value = P.brushColor; $('starColor').value = P.starColor;
+  $('ifsSel').value = IFS_PRESETS[P.ifsName] ? P.ifsName : '';
+  setTool(P.tool);
+  updateHint();
+}
+function updateHint() {
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  const what = { paint: 'paint', push: 'push the fluid', swirl: 'stir a vortex', move: 'move the attractor' }[P.tool];
+  $('hint').textContent = coarse ? `drag: ${what} · pinch: zoom · two fingers: pan · double-tap: fit`
+    : `drag: ${what} · wheel: zoom · right-drag: pan · double-click: fit`;
+}
+
+function renderPalette() {
+  const c = $('palStrip'), g = c.getContext('2d');
+  const L = buildLut(P.palette, c.width);
+  for (let x = 0; x < c.width; x++) { const k = L[x]; g.fillStyle = rgb2hex(k[0], k[1], k[2]); g.fillRect(x, 0, 1, c.height); }
+  const box = $('stops'); box.innerHTML = '';
+  P.palette.forEach((s, i) => {
+    const inp = document.createElement('input'); inp.type = 'color'; inp.value = s.c; inp.title = 'Stop ' + (i + 1);
+    inp.addEventListener('input', () => { P.palette[i].c = inp.value; P.palName = 'Custom'; $('palSel').value = 'Custom'; lut = buildLut(P.palette); renderPaletteStrip(); renderMapSwatches(); persist(); });
+    box.append(inp);
+  });
+  const add = document.createElement('button'); add.type = 'button'; add.textContent = '＋'; add.title = 'Add a stop';
+  add.addEventListener('click', () => {
+    if (P.palette.length >= 8) return;
+    const n = P.palette.length + 1;
+    const L2 = buildLut(P.palette);
+    P.palette = Array.from({ length: n }, (_, i) => { const k = L2[Math.round(i / (n - 1) * 255)]; return { t: i / (n - 1), c: rgb2hex(k[0], k[1], k[2]) }; });
+    setPalette(P.palette, 'Custom'); $('palSel').value = 'Custom';
+  });
+  const rem = document.createElement('button'); rem.type = 'button'; rem.textContent = '−'; rem.title = 'Remove a stop';
+  rem.addEventListener('click', () => {
+    if (P.palette.length <= 2) return;
+    P.palette.pop(); P.palette.forEach((s, i) => { s.t = i / (P.palette.length - 1); });
+    setPalette(P.palette, 'Custom'); $('palSel').value = 'Custom';
+  });
+  box.append(add, rem);
+  $('palSel').value = PALETTES[P.palName] ? P.palName : 'Custom';
+}
+function renderPaletteStrip() {
+  const c = $('palStrip'), g = c.getContext('2d');
+  const L = buildLut(P.palette, c.width);
+  for (let x = 0; x < c.width; x++) { const k = L[x]; g.fillStyle = rgb2hex(k[0], k[1], k[2]); g.fillRect(x, 0, 1, c.height); }
+}
+function lutHex(t) { const k = lut[Math.max(0, Math.min(255, Math.round(t * 255)))]; return rgb2hex(k[0], k[1], k[2]); }
+function renderMapSwatches() { document.querySelectorAll('#maps .map').forEach((el, i) => { const m = P.ifs.maps[i]; if (m) el.querySelector('.sw').style.background = lutHex(m.col); }); }
+
+const MAPCTL = [
+  ['w', 'Weight', 0.01, 3, 0.01], ['col', 'Colour', 0, 1, 0.01],
+  ['x', 'x', -2.5, 2.5, 0.01], ['y', 'y', -2.5, 2.5, 0.01],
+  ['s', 'Scale', 0.02, 1.2, 0.005], ['asp', 'Aspect', 0.1, 5, 0.01],
+  ['rot', 'Rotate', -180, 180, 0.5], ['shear', 'Shear', -1.5, 1.5, 0.01],
+  ['vw', 'Variation amount', 0, 1, 0.01],
+];
+const openMaps = new Set([0]);
+function renderMaps() {
+  const box = $('maps'); box.innerHTML = '';
+  P.ifs.maps.forEach((m, i) => {
+    const card = document.createElement('div'); card.className = 'map' + (openMaps.has(i) ? '' : ' closed');
+    const head = document.createElement('div'); head.className = 'mh';
+    const sw = document.createElement('span'); sw.className = 'sw'; sw.style.background = lutHex(m.col);
+    const title = document.createElement('b'); title.textContent = 'Map ' + (i + 1);
+    const vsel = document.createElement('select'); vsel.title = 'Variation (applied after the affine part)';
+    for (const v of VARIATIONS) { const o = document.createElement('option'); o.value = v; o.textContent = v; vsel.append(o); }
+    vsel.value = m.v;
+    vsel.addEventListener('change', () => { m.v = vsel.value; if (m.v !== 'linear' && m.vw === 0) { m.vw = 0.5; renderMaps(); } P.ifsName = 'Custom'; persist(); });
+    const flip = document.createElement('button'); flip.type = 'button'; flip.textContent = '⇅'; flip.title = 'Flip (mirror the map)';
+    flip.classList.toggle('on', !!m.flip);
+    flip.addEventListener('click', () => { m.flip = !m.flip; flip.classList.toggle('on', m.flip); persist(); });
+    const tog = document.createElement('button'); tog.type = 'button'; tog.textContent = openMaps.has(i) ? '▾' : '▸'; tog.title = 'Show / hide the controls';
+    tog.addEventListener('click', () => { if (openMaps.has(i)) openMaps.delete(i); else openMaps.add(i); renderMaps(); });
+    const del = document.createElement('button'); del.type = 'button'; del.textContent = '✕'; del.title = 'Remove this map';
+    del.disabled = P.ifs.maps.length <= 1;
+    del.addEventListener('click', () => { P.ifs.maps.splice(i, 1); openMaps.clear(); openMaps.add(0); P.ifsName = 'Custom'; renderMaps(); persist(); });
+    head.append(sw, title, vsel, flip, tog, del);
+    const grid = document.createElement('div'); grid.className = 'mg';
+    for (const [k, label, mn, mx, st] of MAPCTL) {
+      const ctl = document.createElement('div'); ctl.className = 'ctl';
+      const lab = document.createElement('label'); lab.textContent = label;
+      const inp = document.createElement('input'); inp.type = 'range'; inp.min = mn; inp.max = mx; inp.step = st;
+      const out = document.createElement('output');
+      ctl.append(lab, inp, out); grid.append(ctl);
+      bindRange(inp, () => m[k], (v) => { m[k] = v; P.ifsName = 'Custom'; if (k === 'col') sw.style.background = lutHex(v); });
+    }
+    card.append(head, grid); box.append(card);
+  });
+}
+
+function buildUI() {
+  $('ver').textContent = 'v' + VERSION;
+  document.querySelectorAll('.vv').forEach(e => { e.textContent = VERSION; });
+  // scenes
+  for (const name of Object.keys(SCENES)) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = name;
+    b.addEventListener('click', () => runScene(name));
+    $('scenes').append(b);
+  }
+  // generic ranges / checkboxes
+  for (const el of document.querySelectorAll('#panel [data-k]')) {
+    const k = el.dataset.k;
+    if (el.type === 'checkbox') {
+      el.checked = !!getK(k);
+      el.addEventListener('change', () => { setK(k, el.checked); persist(); });
+    } else bindRange(el, () => getK(k), (v) => setK(k, v));
+  }
+  // IFS
+  const isel = $('ifsSel');
+  const blank = document.createElement('option'); blank.value = ''; blank.textContent = '— custom —'; isel.append(blank);
+  for (const n of Object.keys(IFS_PRESETS)) { const o = document.createElement('option'); o.value = n; o.textContent = n; isel.append(o); }
+  isel.addEventListener('change', () => { if (isel.value) setIfs(makeIfs(isel.value), isel.value); });
+  $('bIfsRand').addEventListener('click', () => setIfs(Object.assign(makeIfs('Sierpinski'), randomIfs()), 'Random'));
+  $('bIfsMut').addEventListener('click', () => { mutate(P.ifs); P.ifsName = 'Custom'; renderMaps(); syncUI(); persist(); });
+  $('bIfsFit').addEventListener('click', () => { P.ifs.zoomMul = 1; refit(); syncUI(); });
+  $('bAddMap').addEventListener('click', () => {
+    if (P.ifs.maps.length >= MAXMAPS) { toast(MAXMAPS + ' maps is the limit'); return; }
+    P.ifs.maps.push(defaultMap(P.ifs.maps.length)); openMaps.add(P.ifs.maps.length - 1); P.ifsName = 'Custom'; renderMaps(); persist();
+  });
+  // palette
+  const psel = $('palSel');
+  for (const n of [...Object.keys(PALETTES), 'Custom']) { const o = document.createElement('option'); o.value = n; o.textContent = n; psel.append(o); }
+  psel.addEventListener('change', () => { if (PALETTES[psel.value]) setPalette(PALETTES[psel.value], psel.value); });
+  $('bPalRand').addEventListener('click', () => setPalette(randomPalette(), 'Custom'));
+  $('palStrip').addEventListener('click', (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    P.brushColor = lutHex((e.clientX - r.left) / r.width); $('brushColor').value = P.brushColor; persist();
+    if (P.tool !== 'paint') setTool('paint');
+    toast('Brush colour picked');
+  });
+  if (window.SnickerGradients) {
+    const [pick, rnd] = window.SnickerGradients.buttons({
+      title: 'Palette from a gradient',
+      onPick: (rec0) => {
+        const st = window.SnickerGradients.stops(rec0, 8).map(s => ({ t: s.t, c: s.c }));
+        setPalette(st, 'Custom');
+        toast('Palette from “' + (rec0.name || 'gradient') + '”');
+      },
+    });
+    const lab = document.createElement('label'); lab.textContent = 'Gradient';
+    $('irisRow').append(lab, pick, rnd);
+  } else $('irisRow').remove();
+  $('brushColor').addEventListener('input', () => { P.brushColor = $('brushColor').value; persist(); });
+  $('starColor').addEventListener('input', () => { P.starColor = $('starColor').value; persist(); });
+  // look
+  $('medium').addEventListener('change', () => { P.medium = +$('medium').value; persist(); });
+  $('ground').addEventListener('input', () => { P.ground = $('ground').value; persist(); });
+  $('bgColor').addEventListener('input', () => { P.bg = $('bgColor').value; persist(); });
+  $('shape').addEventListener('change', () => { P.shape = $('shape').value; persist(); });
+  $('res').addEventListener('change', () => { P.res = +$('res').value; persist(); });
+  $('bApplyRes').addEventListener('click', () => {
+    const [w, h] = dims(), T = fluid.T;
+    const sameShape = Math.abs(w / h - T.yw / T.yh) < 1e-3;
+    P.ifs.fitted = sameShape;
+    allocate(sameShape);
+    toast(w + '×' + h + (sameShape ? ' — painting kept' : ''));
+  });
+  // tools
+  for (const b of document.querySelectorAll('#tools button')) b.addEventListener('click', () => { setTool(b.dataset.tool); updateHint(); });
+  // top bar
+  const pauseBtn = $('bPause');
+  const setPaused = (v) => { paused = v; pauseBtn.textContent = v ? '▶ Play' : '⏸ Pause'; pauseBtn.classList.toggle('on', v); };
+  pauseBtn.addEventListener('click', () => setPaused(!paused));
+  $('bClear').addEventListener('click', clearBoard);
+  $('bCalm').addEventListener('click', () => { fluid.calm(); toast('Calm'); });
+  $('bSurprise').addEventListener('click', surprise);
+  $('bSurprise2').addEventListener('click', surprise);
+  $('bStars').addEventListener('click', spatter);
+  $('bStars2').addEventListener('click', spatter);
+  $('bPng').addEventListener('click', savePng);
+  $('bPng2').addEventListener('click', savePng);
+  $('bRec').addEventListener('click', toggleRec);
+  $('bRec2').addEventListener('click', toggleRec);
+  const resetAll = () => {
+    P = clone(DEFAULTS);
+    P.ifs = Object.assign(makeIfs(P.ifsName), { zoomMul: 1, fitted: false });
+    lut = buildLut(P.palette);
+    allocate(false); renderPalette(); renderMaps(); syncUI(); persist();
+    runScene('Orion glow');
+  };
+  $('bReset').addEventListener('click', resetAll);
+  $('bReset2').addEventListener('click', resetAll);
+  $('bFit').addEventListener('click', fitView);
+  // export settings
+  $('pngScale').addEventListener('change', () => { P.pngScale = +$('pngScale').value; persist(); });
+  $('recFmt').addEventListener('change', () => { P.recFmt = $('recFmt').value; persist(); });
+  $('recFps').addEventListener('change', () => { P.recFps = +$('recFps').value; persist(); });
+  const sup = recordingSupport();
+  $('recNote').textContent = 'This browser: MP4 ' + (sup.mp4 ? '✓' : '✗') + ' · WebM ' + (sup.webm ? '✓' : '✗') + '.';
+  if (!sup.mp4 && sup.webm) { P.recFmt = 'webm'; $('recFmt').value = 'webm'; }
+  $('bImg').addEventListener('click', () => $('imgFile').click());
+  $('imgFile').addEventListener('change', async () => {
+    const f = $('imgFile').files[0]; $('imgFile').value = '';
+    if (f) { try { await paintFromFile(f); } catch (e) { toast('Could not read that image: ' + e.message); } }
+  });
+  $('bSaveSet').addEventListener('click', () => download(new Blob([JSON.stringify(Object.assign({ app: 'Nephele', version: VERSION }, P), null, 1)], { type: 'application/json' }), 'nephele-settings.json'));
+  $('bLoadSet').addEventListener('click', () => $('setFile').click());
+  $('setFile').addEventListener('change', async () => {
+    const f = $('setFile').files[0]; $('setFile').value = '';
+    if (!f) return;
+    try {
+      const s = JSON.parse(await f.text());
+      if (!s || s.app !== 'Nephele') throw new Error('x');
+      for (const k of Object.keys(DEFAULTS)) if (k in s) P[k] = s[k];
+      lut = buildLut(P.palette);
+      P.ifs.fitted = true;
+      allocate(false); renderPalette(); renderMaps(); syncUI(); persist();
+      toast('Settings loaded');
+    } catch (e) { toast('Not a Nephele settings file'); }
+  });
+  // shelf
+  if (window.SnickerShelf) {
+    const shelf = window.SnickerShelf.mount({
+      app: 'Nephele', button: $('bShelf'),
+      getImage: () => boardBlob(1),
+      getMeta: () => ({ name: 'nephele.png' }),
+      onImage: (file) => paintFromFile(file),
+    });
+    $('bShelf2').addEventListener('click', () => shelf.open());
+  } else {
+    $('bShelf').addEventListener('click', () => toast('The shared shelf loads from snicker02.github.io — not reachable right now'));
+    $('bShelf2').addEventListener('click', () => $('bShelf').click());
+  }
+  // canvas
+  canvas.addEventListener('pointerdown', onDown);
+  canvas.addEventListener('pointermove', onMove);
+  canvas.addEventListener('pointerup', onUp);
+  canvas.addEventListener('pointercancel', onUp);
+  canvas.addEventListener('pointerleave', () => { hover = null; });
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('dblclick', (e) => { e.preventDefault(); if (performance.now() - lastDouble > 400) { lastDouble = performance.now(); fitView(); } });
+  // keyboard
+  window.addEventListener('keydown', (e) => {
+    const tg = e.target;
+    if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'SELECT' || tg.tagName === 'TEXTAREA' || tg.isContentEditable)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === ' ') { e.preventDefault(); setPaused(!paused); }
+    else if (k === 'c') clearBoard();
+    else if (k === 'v') fluid.calm();
+    else if (k === 's') surprise();
+    else if (k === 'x') spatter();
+    else if (k === 'p') savePng();
+    else if (k === 'f') fitView();
+    else if (k >= '1' && k <= '4') { setTool(['paint', 'push', 'swirl', 'move'][+k - 1]); updateHint(); }
+  });
+  window.__setPaused = setPaused;
+}
+
+// ── loop ──
+let last = performance.now(), fpsN = 0, fpsT = 0, fps = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  sizeCanvas();
+  const dtReal = Math.min(0.05, Math.max(0.001, (now - last) / 1000)); last = now;
+  if (!paused) {
+    const dt = Math.min(1 / 30, dtReal) * P.speed;
+    simT += dt;
+    const maps = animate(P.ifs, simT);
+    const v = ifsView();
+    hist.run(maps, v, Math.round(P.seedPts * 1000), P.seedKeep);
+    hist.pack(lut, P.contrast);
+    fluid.uploadEmitter(hist.A, hist.B);
+    const U = uniforms(maps);
+    const s = Object.assign({}, P, { iters: P.iters | 0 });
+    const sub = dt > 0.022 ? 2 : 1;
+    for (let i = 0; i < sub; i++) fluid.step(dt / sub, s, U, v, toolState());
+    if (stroke) { stroke.vx *= 0.8; stroke.vy *= 0.8; }
+  }
+  let cursor = null;
+  const sp = stroke ? stroke.sp : hover;
+  if (sp && P.tool !== 'move') { const T = fluid.T; cursor = [sp[0], sp[1], P.toolSize * Math.min(T.yw, T.yh) / 2, stroke ? 0.5 : 0.8]; }
+  fluid.render(null, canvas.width, canvas.height, view, look(cursor), false);
+  if (rec && rec.active) { rec.onFrame(); $('rectime').textContent = Math.floor(rec.elapsed() / 60) + ':' + String(Math.floor(rec.elapsed() % 60)).padStart(2, '0'); }
+  fpsN++; fpsT += dtReal;
+  if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; const T = fluid.T; $('stat').textContent = `${fps.toFixed(0)} fps · ${T.yw}×${T.yh} · ${fluid.fname}`; }
+}
+
+// ── boot ──
+function boot() {
+  load();
+  gl = canvas.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: false, premultipliedAlpha: false });
+  if (!gl) { fatal('WebGL is not available in this browser.'); return; }
+  try { fluid = new Fluid(gl); } catch (e) { fatal(e.message); return; }
+  lut = buildLut(P.palette);
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fatal('The graphics context was lost — reload the page to continue.'); });
+  buildUI();
+  initTabs(() => { sizeCanvas(); fitView(); });
+  new ResizeObserver(() => sizeCanvas()).observe($('view'));
+  sizeCanvas();
+  allocate(false);
+  renderPalette(); renderMaps(); syncUI();
+  if (!localStorage.getItem('nephele.seen')) {
+    try { localStorage.setItem('nephele.seen', '1'); } catch (e) { /* private */ }
+    runScene('Orion glow');
+  }
+  window.nephele = { get P() { return P; }, get view() { return view; }, fluid, get hist() { return hist; }, runScene, surprise, spatter, refit, SCENES, version: VERSION, setPaused: (v) => window.__setPaused(v) };
+  requestAnimationFrame((t) => { last = t; frame(t); });
+}
+boot();
