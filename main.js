@@ -1,13 +1,13 @@
 // Nephele — IFS fluid painting. Brad Stefanov (snicker02), MIT.
-import { Fluid } from './engine/fluid.js?v=0.5.0';
-import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.5.0';
-import { PALETTES, buildLut, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.5.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=0.5.0';
-import { initTabs } from './ui/tabs.js?v=0.5.0';
-import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=0.5.0';
-import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.5.0';
+import { Fluid } from './engine/fluid.js?v=0.5.1';
+import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.5.1';
+import { PALETTES, buildLut, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.5.1';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=0.5.1';
+import { initTabs } from './ui/tabs.js?v=0.5.1';
+import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=0.5.1';
+import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.5.1';
 
-const VERSION = '0.5.0';
+const VERSION = '0.5.1';
 const KEY = 'nephele.settings.v1';
 const $ = (id) => document.getElementById(id);
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -26,7 +26,7 @@ const DEFAULTS = {
   ifsName: 'Twin vortex', ifs: null,
   pngScale: 2, recFmt: 'mp4', recFps: 30, mbps: 12,
   startClean: true,
-  silMode: 'drops', silAmount: 1, seedSil: 0, brushSil: 0, heat: 1, cellRate: 1, cellSize: 8, lace: 0.6, cellLife: 1.2, cellPush: 1, reveal: 0.7, revealColor: '#f2ede2',
+  silMode: 'drops', silAmount: 1, seedSil: 0, brushSil: 0, heat: 1, cellRate: 1, cellSize: 8, lace: 0.6, cellLife: 1.2, cellPush: 1, reveal: 0.7, revealColor: '#f2ede2', dropsPop: false, showSil: true, showHeat: true,
   contrast2: 1.25, saturation: 1.12, black: 0, white: 1,
 };
 
@@ -114,6 +114,7 @@ function look(cursor) {
     grain: P.grain, weave: P.weave, glow: P.glow, exposure: P.exposure,
     ground: hex2rgb(P.ground), bg: hex2rgb(P.bg), cursor,
     contrast: P.contrast2, saturation: P.saturation, black: P.black, white: P.white,
+    showSil: P.showSil ? 1 : 0, showHeat: P.showHeat ? 1 : 0,
   };
 }
 
@@ -162,7 +163,7 @@ function cellParams() {
   const radius = Math.max(1.5, P.cellSize * k);
   return {
     seedSil: P.seedSil, brushSil: P.brushSil,
-    heatRate: 6 * P.cellRate, dropRate: 3 * P.cellRate,
+    heatRate: 6 * P.cellRate, dropRate: P.dropsPop ? 3 * P.cellRate : 0,
     radius, grid: Math.max(8, radius * 7.5), lace: P.lace, decay: 1 / Math.max(0.2, P.cellLife),
     push: 1.0 * P.cellPush, reveal: P.reveal, revealOD: rgb2od(hex2rgb(P.revealColor)),
   };

@@ -4,8 +4,8 @@
 // Chysis's thin-film solver levels paint and lets it stop — that is right for a pour, but a nebula needs paint
 // that billows and curls, so the flow here is a full incompressible solver. The pigment model (optical density,
 // premultiplied, subtractive mixing) is Chysis's.
-import { compile, Program, pickFloat, target, byteTex } from './gl.js?v=0.5.0';
-import * as SH from './shaders.js?v=0.5.0';
+import { compile, Program, pickFloat, target, byteTex } from './gl.js?v=0.5.1';
+import * as SH from './shaders.js?v=0.5.1';
 
 const TOOLTYPE = { none: 0, paint: 1, push: 2, swirl: 3, heat: 4, silicone: 5 };
 
@@ -234,8 +234,9 @@ export class Fluid {
       .f1('uHide', look.hide).f1('uBump', look.bump).f1('uGloss', look.gloss).f1('uLight', look.light)
       .f1('uGrain', look.grain).f1('uWeave', look.weave).f1('uGlow', look.glow).f1('uExposure', look.exposure)
       .f3('uGround', ...look.ground).f3('uBg', ...look.bg).f4('uCursor', ...(look.cursor || [0, 0, 0, 0]))
-      .f4('uGrade', look.contrast == null ? 1 : look.contrast, look.saturation == null ? 1 : look.saturation, look.black || 0, look.white == null ? 1 : look.white);
-    this.bind(0, T.Y[0]);
+      .f4('uGrade', look.contrast == null ? 1 : look.contrast, look.saturation == null ? 1 : look.saturation, look.black || 0, look.white == null ? 1 : look.white)
+      .i1('uS', 1).f2('uSilView', look.showSil == null ? 1 : look.showSil, look.showHeat == null ? 1 : look.showHeat);
+    this.bind(0, T.Y[0]); this.bind(1, T.S[0]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 

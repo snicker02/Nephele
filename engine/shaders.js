@@ -430,9 +430,10 @@ uniform vec2 uCell2;     // grid (px), decay (1/s)
 void main(){
   vec2 vel = bl(uV, vUv, uVRes).xy / uVRes;
   vec4 s = bl(uS, vUv - uDt * vel, uYRes);
-  float tr = s.a * min(1.0, 1.5 * uDt);          // fresh silicone soaks into the paint
+  // heat stays where the gun put it (not carried by the flow) and fades in about half a second
+  s.g = texture2D(uS, vUv).g * exp(-2.2 * uDt);
+  float tr = s.a * min(1.0, 0.8 * uDt);          // fresh silicone soaks into the paint over a second or two
   s.r += tr; s.a -= tr;
-  s.g *= exp(-1.2 * uDt);                        // heat lingers for a second or so
   s.b *= exp(-uCell2.y * uDt);                   // a cell sets
   s.r *= exp(-0.02 * uDt);
   // silicone carried by the IFS pour and the brush
@@ -458,7 +459,10 @@ void main(){
   vec2 cuv = (c - off) / uYRes;
   vec4 sc = texture2D(uS, cuv);
   float paint = smoothstep(0.03, 0.3, texture2D(uY, cuv).a);
-  float p = (uCell.x * sc.g * (0.04 + sc.r + sc.a) + uCell.y * smoothstep(0.05, 0.6, sc.a)) * paint * uDt;
+  // cells need real heat (a threshold, so the fading tail where the gun has been does nothing) on silicone;
+  // uCell.y > 0 only when "drops pop cells on their own" is ticked
+  float hot = smoothstep(0.25, 0.9, sc.g);
+  float p = (uCell.x * hot * (0.02 + sc.r + sc.a) + uCell.y * smoothstep(0.05, 0.6, sc.a)) * paint * uDt;
   if (r0 < p) {
     vec2 dd = pp - c; float dist = length(dd), ang = atan(dd.y, dd.x);
     // the cell: a paraboloid C = ½R²(1 − d²/R²). Its Laplacian is −2 everywhere inside, so the paint thins evenly
@@ -520,9 +524,15 @@ uniform float uHide, uBump, uGloss, uLight, uGrain, uWeave, uGlow, uExposure;
 uniform vec3 uGround, uBg; // sRGB
 uniform vec4 uCursor;      // centre (sim px), radius (sim px), alpha
 uniform vec4 uGrade;       // contrast (S-curve), saturation, black point, white point — on the display image
+uniform sampler2D uS;      // silicone: r soaked, g heat, a fresh beads
+uniform vec2 uSilView;     // show silicone (0..1), show heat glow (view only)
 
 vec3 toLin(vec3 c){ return pow(max(c, 0.0), vec3(2.2)); }
-float hgt(vec2 p){ float a = bl(uY, p / uYRes, uYRes).a; return log(1.0 + 4.0 * a) / 4.0; }
+float hgt(vec2 p){
+  float a = bl(uY, p / uYRes, uYRes).a;
+  float bead = uSilView.x > 0.0 ? bl(uS, p / uYRes, uYRes).a : 0.0;   // fresh silicone sits as glassy beads
+  return log(1.0 + 4.0 * a) / 4.0 + 0.10 * uSilView.x * smoothstep(0.0, 1.0, bead);
+}
 float vnoise(vec2 x){
   vec2 i = floor(x), f = x - i; f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + 1.0), f.x), f.y);
@@ -563,8 +573,13 @@ void main(){
     vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
     float diff = 0.86 + 0.2 * dot(n, L);
     float wet = smoothstep(0.02, 0.4, a);
-    float spec = pow(max(dot(n, H), 0.0), mix(12.0, 140.0, uGloss)) * uGloss * 0.6 * wet;
+    vec4 sil = bl(uS, spc / uYRes, uYRes);
+    float sm = uSilView.x * smoothstep(0.03, 0.6, sil.r + sil.a);     // where the silicone is
+    float gl = min(1.0, uGloss + 0.55 * sm);                              // silicone is glossier than paint
+    float spec = pow(max(dot(n, H), 0.0), mix(12.0, 140.0, gl)) * gl * 0.6 * max(wet, sm);
     vec3 c = paint * diff + spec;
+    c = c * (1.0 + 0.10 * sm * vec3(-0.06, 0.02, 0.08)) + vec3(0.55, 0.75, 1.0) * 0.006 * sm;   // a faint cool sheen, not a coat
+    if (uExport < 0.5) c += vec3(1.0, 0.32, 0.04) * 0.22 * uSilView.y * smoothstep(0.05, 1.2, sil.g);   // heat glow (view only)
     c *= uExposure;
     col = mix(col, c, mask);
   }
