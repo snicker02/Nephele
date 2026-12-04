@@ -89,7 +89,7 @@ Cells open **only where you put them**. There is no automatic cell option, so si
 | Pan | right / middle drag | two-finger drag |
 | Fit | F, double-click | double-tap |
 
-Keys: E flame editor / Start · 1–6 tools · Space pause · C clear · V calm · S surprise · X stars · P PNG .
+Keys: E flame editor / Start · 1–6 tools · Space pause · C clear · V calm · S surprise · X stars · P PNG.
 
 ## Build
 
