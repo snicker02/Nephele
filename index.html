@@ -7,7 +7,7 @@
 <title>Nephele — IFS fluid painting</title>
 <meta name="description" content="Nephele — liquid paint driven by iterated function systems: painted nebulas and flowing gnarls. The IFS pours the paint, pushes the fluid, and folds the painting back into itself.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="styles.css?v=0.5.3">
+<link rel="stylesheet" href="styles.css?v=0.5.4">
 <meta name="application-name" content="Nephele">
 <script src="snicker-ui.js?v=1.0.1"></script>
 <!-- GoatCounter analytics (privacy-friendly, no cookies) -->
@@ -88,7 +88,7 @@
       <h2>Layers</h2>
       <p class="note"><b>Seed</b>: the attractor pours paint. <b>Force</b>: each map pulls the fluid toward its image. <b>Feedback</b>: the painting is folded back into itself through the maps.</p>
       <label class="chk"><input type="checkbox" data-k="fractalPaint"> <b>Fractal paint</b> (pour + feedback)</label>
-      <p class="note">Turns off by itself when you lay an image on the board, so only the image shows while the IFS forces stir it. Clear, Start and the scenes turn it back on.</p>
+      <p class="note">Turns off by itself when you lay an image on the board, so only the image shows while the IFS forces stir it — and nothing fades. Clear, Start and the scenes turn it back on.</p>
       <h3 class="sub2">Seed</h3>
       <div class="ctl"><label>Pour rate</label><input type="range" data-k="seed" min="0" max="5" step="0.01"><output></output></div>
       <div class="ctl"><label>Points per frame (thousands)</label><input type="range" data-k="seedPts" min="5" max="150" step="1"><output></output></div>
@@ -132,7 +132,7 @@
       <h3 class="sub2">Fluid</h3>
       <div class="ctl"><label>Curl (vorticity)</label><input type="range" data-k="curl" min="0" max="40" step="0.1"><output></output></div>
       <div class="ctl"><label>Momentum (keeps moving)</label><input type="range" data-k="velKeep" min="0.9" max="1" step="0.001"><output></output></div>
-      <div class="ctl"><label>Paint stays (↔ fades)</label><input type="range" data-k="paintKeep" min="0.98" max="1" step="0.0001"><output></output></div>
+      <div class="ctl"><label>Paint stays (↔ fades; not while an image is on)</label><input type="range" data-k="paintKeep" min="0.98" max="1" step="0.0001"><output></output></div>
       <div class="ctl"><label>Bleed</label><input type="range" data-k="bleed" min="0" max="1" step="0.01"><output></output></div>
       <div class="ctl"><label>Speed</label><input type="range" data-k="speed" min="0.1" max="3" step="0.05"><output></output></div>
       <div class="ctl"><label>Pressure iterations</label><input type="range" data-k="iters" min="6" max="50" step="1"><output></output></div>
@@ -226,6 +226,6 @@
 <div id="fatal" class="fatal" hidden></div>
 <script src="https://snicker02.github.io/shared/bridge.js"></script>
 <script src="https://snicker02.github.io/shared/gradients.js"></script>
-<script type="module" src="main.js?v=0.5.3"></script>
+<script type="module" src="main.js?v=0.5.4"></script>
 </body>
 </html>

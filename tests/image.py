@@ -22,26 +22,28 @@ with sync_playwright() as p:
     pg.goto('http://localhost:8765/index.html'); pg.wait_for_function('window.nephele')
     pg.evaluate("window.nephele.runScene('Orion glow')"); pg.wait_for_timeout(3000)
     total = "(() => { const Y = window.nephele.fluid.readPaint(); let a = 0; for (let i = 3; i < Y.length; i += 4) a += Y[i]; return a; })()"
-    pg.evaluate("window.nephele.fluid.clearAll()")
+    pg.evaluate("window.nephele.fluid.clearAll(); window.nephele.P.paintKeep = 0.99")   # a strong fade, as a scene or the slider can set
     pg.set_input_files('#imgFile', path); pg.wait_for_timeout(600)
     check(pg.evaluate('window.nephele.P.fractalPaint') is False, 'laying an image switches Fractal paint off')
     check(pg.evaluate("document.querySelector('[data-k=fractalPaint]').checked") is False, 'the Layers checkbox shows it')
     pg.evaluate("window.nephele.setPaused(true)"); a0 = pg.evaluate(total)
-    snap0 = pg.evaluate("Array.from(window.nephele.fluid.readPaint().subarray(0, 4 * 512 * 40))")
+    sample = "(() => { const Y = window.nephele.fluid.readPaint(), o = []; for (let i = 0; i < Y.length; i += 4 * 97) o.push(Y[i], Y[i + 1], Y[i + 2]); return o; })()"   # the whole board, sparsely
+    snap0 = pg.evaluate(sample)
     pg.evaluate("window.nephele.setPaused(false)"); pg.wait_for_timeout(4000); pg.evaluate("window.nephele.setPaused(true)")
     a1 = pg.evaluate(total)
-    snap1 = pg.evaluate("Array.from(window.nephele.fluid.readPaint().subarray(0, 4 * 512 * 40))")
+    snap1 = pg.evaluate(sample)
     moved = max(abs(x - y) for x, y in zip(snap0, snap1))
     check(a1 <= a0 * 1.002, f'no fractal paint added while the image is on the board (paint {a0:.0f} → {a1:.0f})')
+    check(a1 >= a0 * 0.995, f'the image does not fade, even with Paint stays at 0.99 (paint {a0:.0f} → {a1:.0f} in 4 s)')
     check(moved > 1e-3, f'the IFS forces still stir the image (largest change {moved:.3f})')
     pg.locator('#gl').screenshot(path=f'{out}/image_only.png')
     # tick it back on: the pour adds paint again
     pg.click('#tabbar button:nth-child(3)') if pg.evaluate("document.body.classList.contains('tabbed')") else None
-    pg.evaluate("document.querySelector('[data-k=fractalPaint]').click()")
+    pg.evaluate("window.nephele.P.paintKeep = 0.9997; document.querySelector('[data-k=fractalPaint]').click()")
     pg.evaluate("window.nephele.setPaused(false)"); pg.wait_for_timeout(3000); pg.evaluate("window.nephele.setPaused(true)")
     a2 = pg.evaluate(total)
-    # off: the paint only fades (≈ −1 % / 4 s); on: the pour over the attractor outweighs the fade
-    check(a2 > a1 * 1.001, f'ticking Fractal paint back on pours again (paint {a1:.0f} → {a2:.0f}; with it off the paint only fades)')
+    # on (default Paint stays): the pour over the attractor adds paint again
+    check(a2 > a1 * 1.001, f'ticking Fractal paint back on pours again (paint {a1:.0f} → {a2:.0f})')
     pg.evaluate("document.querySelector('[data-k=fractalPaint]').click()")
     pg.click('#bClear')
     check(pg.evaluate('window.nephele.P.fractalPaint') is True, 'Clear brings the fractal paint back')

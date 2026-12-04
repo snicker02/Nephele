@@ -72,7 +72,7 @@ Cells open **only where the heat gun meets silicone**. There is no automatic cel
 - **Grade:** contrast (S-curve), saturation, black and white points, and ◐ Auto levels, which stretches the painting's tones to full range. The grade applies to the view, PNGs and video.
 - Relief and gloss come from paint thickness. There is also pigment granulation and canvas weave.
 - **Tools:** paint brush, push, swirl, move. ✦ **Stars** spatters toothbrush stars.
-- **Paint from an image:** lay any picture, or a shelf image, onto the board as wet paint and let the IFS stir it. Laying an image switches **Fractal paint** (pour + feedback) off, so only the image shows and the IFS forces stir it. Clear, Start and the scenes switch it back on, or you can tick it in Layers.
+- **Paint from an image:** lay any picture, or a shelf image, onto the board as wet paint and let the IFS stir it. Laying an image switches **Fractal paint** (pour + feedback) off, so only the image shows and the IFS forces stir it. The image doesn't fade either: *Paint stays* applies only while fractal paint pours. Clear, Start and the scenes switch it back on, or you can tick it in Layers.
 - **Scenes:** twelve one-tap starting points, from *Orion glow* to *Sumi gnarl*, including *Gnarl rosette* and *Woven bark*.
 
 ## Export
@@ -112,6 +112,7 @@ python3 -m http.server 8765 &  python3 tests/layout.py /tmp
 
 ## Changelog
 
+- **0.5.4** — an image on the board no longer fades: *Paint stays* applies only while fractal paint is pouring.
 - **0.5.3** — Paint from an image shows only the image: Fractal paint (pour + feedback) switches off by itself, and the IFS forces still stir the image. New Layers checkbox; Clear, Start and the scenes switch it back on.
 - **0.5.2** — palette: up to 32 colour stops (was 8). Iris gradients are used exactly, with no colours lost, and stops blend in sRGB like Iris. Smarter ＋ / −.
 - **0.5.1** — cells only under the heat gun. Drops no longer pop cells by themselves (optional checkbox), heat is no longer carried by the flow, and cells need real heat. Silicone is now visible (glassy beads, faint sheen), and the heat glows in the view.
