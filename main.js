@@ -1,13 +1,13 @@
 // Nephele — IFS fluid painting. Brad Stefanov (snicker02), MIT.
-import { Fluid } from './engine/fluid.js?v=0.5.2';
-import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.5.2';
-import { PALETTES, MAXSTOPS, buildLut, exactLut, addStop, removeStop, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.5.2';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=0.5.2';
-import { initTabs } from './ui/tabs.js?v=0.5.2';
-import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=0.5.2';
-import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.5.2';
+import { Fluid } from './engine/fluid.js?v=0.5.3';
+import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.5.3';
+import { PALETTES, MAXSTOPS, buildLut, exactLut, addStop, removeStop, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.5.3';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=0.5.3';
+import { initTabs } from './ui/tabs.js?v=0.5.3';
+import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=0.5.3';
+import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.5.3';
 
-const VERSION = '0.5.2';
+const VERSION = '0.5.3';
 const KEY = 'nephele.settings.v1';
 const $ = (id) => document.getElementById(id);
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -25,7 +25,7 @@ const DEFAULTS = {
   palName: 'Orion', palette: clone(PALETTES.Orion), paletteExact: null,
   ifsName: 'Twin vortex', ifs: null,
   pngScale: 2, recFmt: 'mp4', recFps: 30, mbps: 12,
-  startClean: true,
+  startClean: true, fractalPaint: true,
   silMode: 'drops', silAmount: 1, seedSil: 0, brushSil: 0, heat: 1, cellRate: 1, cellSize: 8, lace: 0.6, cellLife: 1.2, cellPush: 1, reveal: 0.7, revealColor: '#f2ede2', dropsPop: false, showSil: true, showHeat: true,
   contrast2: 1.25, saturation: 1.12, black: 0, white: 1,
 };
@@ -74,9 +74,9 @@ let editing = false, editor = null, tabs = null;
 const ov = $('ov');
 
 function fatal(msg) { const f = $('fatal'); f.textContent = msg; f.hidden = false; }
-function toast(msg) {
+function toast(msg, ms = 2200) {
   const t = $('toast'); t.textContent = msg; t.classList.add('on');
-  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2200);
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), ms);
 }
 
 function dims() {
@@ -294,7 +294,7 @@ function setEditing(on) {
 function enterEdit() { if (!editing) setEditing(true); }
 function startFlame() {
   setEditing(false);
-  if (P.startClean) clearBoard(); else hist.clear();
+  if (P.startClean) { clearBoard(); P.fractalPaint = true; syncUI(); } else hist.clear();
   simT = 0;
   window.__setPaused(false);
   persist();
@@ -358,7 +358,7 @@ function setIfs(ifs, name) {
 }
 // scene keys reset to their defaults first, so every scene looks the same however you got there
 const SCENE_KEYS = ['speed', 'seed', 'seedPts', 'seedKeep', 'contrast', 'ifsForce', 'ifsSwirl', 'ifsSharp', 'wind', 'feedback',
-  'seedSil', 'gnarl', 'gnarlScale', 'gnarlA', 'gnarlB', 'gnarlFlow', 'gnarlInner', 'gnarlOuter', 'gnarlLayout', 'gnarlC', 'gnarlAngle', 'gnarlPetals', 'gnarlOct', 'gnarlLac', 'gnarlWob', 'turb', 'turbScale', 'turbSpeed', 'curl', 'velKeep', 'paintKeep', 'bleed',
+  'fractalPaint', 'seedSil', 'gnarl', 'gnarlScale', 'gnarlA', 'gnarlB', 'gnarlFlow', 'gnarlInner', 'gnarlOuter', 'gnarlLayout', 'gnarlC', 'gnarlAngle', 'gnarlPetals', 'gnarlOct', 'gnarlLac', 'gnarlWob', 'turb', 'turbScale', 'turbSpeed', 'curl', 'velKeep', 'paintKeep', 'bleed',
   'medium', 'ground', 'hide', 'glow', 'exposure', 'bump', 'gloss', 'light', 'grain', 'weave'];
 function runScene(name) {
   const sc = SCENES[name]; if (!sc) return;
@@ -395,7 +395,9 @@ async function paintFromFile(file) {
   const bmp = await createImageBitmap(file);
   fluid.paintImage(bmp, 1, 1.4);
   if (bmp.close) bmp.close();
-  toast('Laid on the board as wet paint');
+  // only the image: the fractal stops pouring / folding paint in (its forces still stir the image)
+  if (P.fractalPaint) { P.fractalPaint = false; hist.clear(); syncUI(); persist(); }
+  toast('Image laid as wet paint — fractal paint is off (Layers), the IFS only stirs it', 4200);
 }
 function boardCanvas(scale) {
   const px = fluid.exportPixels(scale, look());
@@ -660,7 +662,9 @@ function buildUI() {
   const pauseBtn = $('bPause');
   const setPaused = (v) => { paused = v; pauseBtn.textContent = v ? '▶ Play' : '⏸ Pause'; pauseBtn.classList.toggle('on', v); };
   pauseBtn.addEventListener('click', () => (editing ? startFlame() : setPaused(!paused)));
-  $('bClear').addEventListener('click', clearBoard);
+  // a clean board brings the fractal paint back (it is switched off while an image is on the board)
+  const clearAll = () => { clearBoard(); if (!P.fractalPaint) { P.fractalPaint = true; syncUI(); persist(); } };
+  $('bClear').addEventListener('click', clearAll);
   $('bCalm').addEventListener('click', () => { fluid.calm(); toast('Calm'); });
   $('bSurprise').addEventListener('click', surprise);
   $('bSurprise2').addEventListener('click', surprise);
@@ -746,7 +750,7 @@ function buildUI() {
     if (editing && (k === 'delete' || k === 'backspace')) { e.preventDefault(); deleteTriangle(); return; }
     if (k === 'e') { if (editing) startFlame(); else enterEdit(); return; }
     if (k === ' ') { e.preventDefault(); if (editing) startFlame(); else setPaused(!paused); }
-    else if (k === 'c') clearBoard();
+    else if (k === 'c') $('bClear').click();
     else if (k === 'v') fluid.calm();
     else if (k === 's') surprise();
     else if (k === 'x') spatter();
@@ -772,7 +776,10 @@ function frame(now) {
     hist.pack(lut, P.contrast);
     fluid.uploadEmitter(hist.A, hist.B);
     const U = uniforms(maps);
-    const s = Object.assign({}, P, { iters: P.iters | 0, cells: cellParams() });
+    // fractal paint off (an image on the board): no pour, no feedback, no silicone in the pour — forces still stir
+    const fp = !!P.fractalPaint;
+    const cp = cellParams(); if (!fp) cp.seedSil = 0;
+    const s = Object.assign({}, P, { iters: P.iters | 0, cells: cp, seed: fp ? P.seed : 0, feedback: fp ? P.feedback : 0 });
     const sub = dt > 0.022 ? 2 : 1;
     const tool = toolState();
     for (let i = 0; i < sub; i++) fluid.step(dt / sub, s, U, v, i === 0 || !tool ? tool : Object.assign({}, tool, { silPts: [] }));

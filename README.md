@@ -72,7 +72,7 @@ Cells open **only where the heat gun meets silicone**. There is no automatic cel
 - **Grade:** contrast (S-curve), saturation, black and white points, and ◐ Auto levels, which stretches the painting's tones to full range. The grade applies to the view, PNGs and video.
 - Relief and gloss come from paint thickness. There is also pigment granulation and canvas weave.
 - **Tools:** paint brush, push, swirl, move. ✦ **Stars** spatters toothbrush stars.
-- **Paint from an image:** lay any picture, or a shelf image, onto the board as wet paint and let the IFS stir it.
+- **Paint from an image:** lay any picture, or a shelf image, onto the board as wet paint and let the IFS stir it. Laying an image switches **Fractal paint** (pour + feedback) off, so only the image shows and the IFS forces stir it. Clear, Start and the scenes switch it back on, or you can tick it in Layers.
 - **Scenes:** twelve one-tap starting points, from *Orion glow* to *Sumi gnarl*, including *Gnarl rosette* and *Woven bark*.
 
 ## Export
@@ -102,7 +102,7 @@ No build step and no dependencies. Plain ES modules on WebGL1. Float or half-flo
 index.html  main.js  styles.css  snicker-ui.js
 engine/  gl.js  fluid.js  shaders.js  ifs.js  gnarl.js  palette.js  recorder.js
 ui/      tabs.js  editor.js
-tests/   glsl.mjs (glslangValidator)  ifs.mjs (maths)  palette.mjs (stops, Iris round trip)  layout.py / editor.py / gnarl.py / cells.py / shot.py (headless Chrome)
+tests/   glsl.mjs (glslangValidator)  ifs.mjs (maths)  palette.mjs (stops, Iris round trip)  image.py (paint from an image)  layout.py / editor.py / gnarl.py / cells.py / shot.py (headless Chrome)
 ```
 
 ```
@@ -112,6 +112,7 @@ python3 -m http.server 8765 &  python3 tests/layout.py /tmp
 
 ## Changelog
 
+- **0.5.3** — Paint from an image shows only the image: Fractal paint (pour + feedback) switches off by itself, and the IFS forces still stir the image. New Layers checkbox; Clear, Start and the scenes switch it back on.
 - **0.5.2** — palette: up to 32 colour stops (was 8). Iris gradients are used exactly, with no colours lost, and stops blend in sRGB like Iris. Smarter ＋ / −.
 - **0.5.1** — cells only under the heat gun. Drops no longer pop cells by themselves (optional checkbox), heat is no longer carried by the flow, and cells need real heat. Silicone is now visible (glassy beads, faint sheen), and the heat glows in the view.
 - **0.5.0** — 💧 silicone (drops / mist, or in the pour / brush) and the 🔥 heat gun. Cells open only where you use them, with no automatic cells. They have flat-floored openings, crisp rims and lacing, and the lower paint colour shows through. New Cells tab.
