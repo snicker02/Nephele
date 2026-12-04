@@ -58,6 +58,23 @@ export function variation(name, x, y) {
   }
 }
 
+// allocation-free variation for the chaos-game loop (same formulas): result in VX, VY
+let VX = 0, VY = 0;
+function variationK(k, x, y) {
+  const r2 = Math.max(1e-6, x * x + y * y);
+  switch (k) {
+    case 1: VX = Math.sin(x); VY = Math.sin(y); return;
+    case 2: { const q = 1 / Math.max(r2, 0.01); VX = x * q; VY = y * q; return; }
+    case 3: { const sn = Math.sin(r2), cs = Math.cos(r2); VX = x * sn - y * cs; VY = x * cs + y * sn; return; }
+    case 4: { const r = Math.sqrt(r2); VX = (x - y) * (x + y) / r; VY = 2 * x * y / r; return; }
+    case 5: VX = Math.atan2(x, y) / Math.PI; VY = Math.sqrt(r2) - 1; return;
+    case 6: { const q = 4 / (r2 + 4); VX = x * q; VY = y * q; return; }
+    case 7: { const t = Math.atan2(x, y) * 0.5, sr = Math.pow(r2, 0.25); VX = sr * Math.cos(t); VY = sr * Math.sin(t); return; }
+    case 8: VX = x - 0.35 * Math.sin(y + Math.max(-4, Math.min(4, Math.tan(3 * y)))); VY = y - 0.35 * Math.sin(x + Math.max(-4, Math.min(4, Math.tan(3 * x)))); return;
+    default: VX = x; VY = y;
+  }
+}
+
 // the maps at time t (drift). Every sway is zero at t = 0, so the animation starts from exactly the flame
 // you built and moves away from it.
 export function animate(ifs, t) {
@@ -118,52 +135,65 @@ export class Hist {
   clear() { this.cnt.fill(0); this.csum.fill(0); this.wx.fill(0); this.wy.fill(0); this.maxC = 1; }
 
   // maps: animated maps; view: { c:[x,y], zoom, o:[x,y] }; sym: n-fold; mirror: bool
-  run(maps, ifs, npts, keep, rand = Math.random) {
+  // Chaos game into the (coarse) histogram. With `out` (Float32Array, 3 floats a point) it also writes every plotted
+  // point as (u, v, colour) for the GPU, which accumulates the full-resolution pour (fluid.js: drawPoints). Returns
+  // the number of points written. `rand` defaults to a fast xorshift; tests can pass their own.
+  run(maps, ifs, npts, keep, rand, out) {
     const W = this.w, H = this.h, n = maps.length;
-    if (!n) return;
+    if (!n) return 0;
     const cnt = this.cnt, csum = this.csum, wx = this.wx, wy = this.wy;
     if (keep < 1) for (let i = 0; i < cnt.length; i++) { cnt[i] *= keep; csum[i] *= keep; wx[i] *= keep; wy[i] *= keep; }
+    if (!rand) {
+      let st = (this.rs = (this.rs || 0x9e3779b9) >>> 0) || 1;
+      rand = () => { st ^= st << 13; st >>>= 0; st ^= st >>> 17; st ^= st << 5; st >>>= 0; this.rs = st; return st / 4294967296; };
+    }
     const Ms = maps.map(mapMatrix);
-    const vi = maps.map(m => m.v === 'linear' ? 0 : m.vw);
-    const cum = []; let tot = 0;
-    for (const m of maps) { tot += Math.max(0.0001, m.w); cum.push(tot); }
+    const vi = maps.map(m => m.v === 'linear' ? 0 : m.vw), vk = maps.map(m => Math.max(0, VARIATIONS.indexOf(m.v))), cols = maps.map(m => m.col);
+    const cum = new Float64Array(n); let tot = 0;
+    for (let i = 0; i < n; i++) { tot += Math.max(0.0001, maps[i].w); cum[i] = tot; }
     const sym = Math.max(1, Math.round(ifs.sym || 1)), mir = !!ifs.mirror;
+    const sc = new Float64Array(sym), ss = new Float64Array(sym);
+    for (let k = 0; k < sym; k++) { sc[k] = Math.cos(k * 2 * Math.PI / sym); ss[k] = Math.sin(k * 2 * Math.PI / sym); }
     const half = 0.5 * Math.min(W, H);
     const z = ifs.zoom * half, cx = ifs.c[0], cy = ifs.c[1], ox = W * 0.5 + ifs.o[0] * half, oy = H * 0.5 + ifs.o[1] * half;
+    const iw = 1 / W, ih = 1 / H;
     const cs = ifs.colorSpeed == null ? 0.5 : ifs.colorSpeed;
-    let x = this.qx, y = this.qy, c = this.c;
+    const cap = out ? Math.floor(out.length / 3) : 0;
+    let x = this.qx, y = this.qy, c = this.c, j = 0;
     let bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9;
-    let px = 0, py = 0;
     for (let it = 0; it < npts + 20; it++) {
       const r = rand() * tot;
       let k = 0; while (k < n - 1 && cum[k] < r) k++;
       const M = Ms[k];
       let nx = M[0] * x + M[1] * y + M[4], ny = M[2] * x + M[3] * y + M[5];
-      if (vi[k] > 0) { const v = variation(maps[k].v, nx, ny); nx += (v[0] - nx) * vi[k]; ny += (v[1] - ny) * vi[k]; }
-      if (!(Math.abs(nx) < 1e4 && Math.abs(ny) < 1e4)) { nx = rand() * 2 - 1; ny = rand() * 2 - 1; }
-      const dx = nx - x, dy = ny - y;
+      if (vi[k] > 0) { variationK(vk[k], nx, ny); nx += (VX - nx) * vi[k]; ny += (VY - ny) * vi[k]; }
+      if (!(nx > -1e4 && nx < 1e4 && ny > -1e4 && ny < 1e4)) { nx = rand() * 2 - 1; ny = rand() * 2 - 1; }
+      let wdx = nx - x, wdy = ny - y;
       x = nx; y = ny;
-      c = c + (maps[k].col - c) * cs;
+      c += (cols[k] - c) * cs;
       if (it < 20) continue;
       // symmetry (plot-only rotated / mirrored copies about the IFS origin)
-      let sx = x, sy = y, wdx = dx, wdy = dy;
+      let sx = x, sy = y;
       if (mir && rand() < 0.5) { sx = -sx; wdx = -wdx; }
       if (sym > 1) {
-        const a = Math.floor(rand() * sym) * 2 * Math.PI / sym, ca = Math.cos(a), sa = Math.sin(a);
+        const q = (rand() * sym) | 0, ca = sc[q], sa = ss[q];
         const tx = sx * ca - sy * sa; sy = sx * sa + sy * ca; sx = tx;
         const tw = wdx * ca - wdy * sa; wdy = wdx * sa + wdy * ca; wdx = tw;
       }
       if (sx < bx0) bx0 = sx; if (sx > bx1) bx1 = sx; if (sy < by0) by0 = sy; if (sy > by1) by1 = sy;
-      px = (sx - cx) * z + ox; py = (sy - cy) * z + oy;
+      const px = (sx - cx) * z + ox, py = (sy - cy) * z + oy;
       if (px < 0 || py < 0 || px >= W || py >= H) continue;
       const idx = (py | 0) * W + (px | 0);
       cnt[idx] += 1; csum[idx] += c;
-      const wl = Math.hypot(wdx, wdy) || 1;
-      wx[idx] += wdx / wl; wy[idx] += wdy / wl;
+      const wl = 1 / (Math.sqrt(wdx * wdx + wdy * wdy) || 1);
+      wx[idx] += wdx * wl; wy[idx] += wdy * wl;
+      if (j < cap) { const o = j * 3; out[o] = px * iw; out[o + 1] = py * ih; out[o + 2] = c; j++; }
     }
     this.qx = x; this.qy = y; this.c = c;
     this.bbox = [bx0, by0, bx1, by1];
+    return j;
   }
+
 
   // pack into RGBA8: A = pigment colour (sRGB) + density, B = orbit wind
   pack(lut, contrast = 1) {

@@ -4,7 +4,13 @@
 //   V   velocity   rg = velocity in velocity-grid texels per second
 //   P   pressure   r     D divergence   r     C curl   r
 //   Y   paint      rgb = Σ amount·OD (optical density, premultiplied)   a = amount of paint
-//   E   emitter    RGBA8 from the chaos game: rgb = pigment colour (sRGB), a = log density of the attractor
+//   E   emitter    RGBA8, paint resolution: rgb = pigment colour (sRGB), a = log density of the attractor. Built on the
+//                  GPU: the chaos-game points are drawn additively (PTS_VS/PTS_FS) into ACC (rgb = Σ colour, a = count),
+//                  which decays by the persistence each frame; TONE maps it to E. (Fallback without blendable float
+//                  targets: the CPU histogram at velocity resolution, as before.)
+//   Th  threads    blendable float, premultiplied, up to 2× paint resolution: pigment threads drawn by tracer particles
+//                  riding the flow (THR_STEP / THR_VS / THR_FS), advected like the paint (ADVY + MCC) and faded,
+//                  composited over the paint in RENDER
 //   W   wind       RGBA8: rg = mean orbit jump direction (0.5 = 0)
 //   S   silicone   r = silicone in the paint   g = heat   b = cell potential C (px²)   a = fresh silicone (just dropped)
 //
@@ -514,6 +520,90 @@ void main(){
 }
 `;
 
+// ── full-resolution pour ──
+export const PTS_VS = `
+attribute vec3 aPt;          // u, v, palette position
+varying float vC;
+void main(){ vC = aPt.z; gl_Position = vec4(aPt.xy * 2.0 - 1.0, 0.0, 1.0); gl_PointSize = 1.0; }
+`;
+export const PTS_FS = `
+precision highp float;
+uniform sampler2D uLut;      // 256×1 palette
+varying float vC;
+void main(){ gl_FragColor = vec4(texture2D(uLut, vec2(clamp(vC, 0.0, 1.0) * 0.99609 + 0.00195, 0.5)).rgb, 1.0); }
+`;
+// ACC (Σ colour, count) -> emitter: colour = mean, a = log density / log of the reference density, ^contrast
+export const TONE = HEAD + `
+uniform sampler2D uAcc; uniform float uRef, uContrast; uniform vec2 uPx;
+void main(){
+  // a ~1 px smoothing: sparse hits join up, edges stay sharp (the old emitter was 2 px and upsampled)
+  vec4 a = 0.4 * texture2D(uAcc, vUv) + 0.15 * (texture2D(uAcc, vUv + vec2(uPx.x, 0.0)) + texture2D(uAcc, vUv - vec2(uPx.x, 0.0))
+         + texture2D(uAcc, vUv + vec2(0.0, uPx.y)) + texture2D(uAcc, vUv - vec2(0.0, uPx.y)));
+  if (a.a < 1e-3) { gl_FragColor = vec4(0.0); return; }
+  float d = clamp(log(1.0 + 4.0 * a.a) / log(1.0 + 4.0 * uRef), 0.0, 1.0);
+  gl_FragColor = vec4(clamp(a.rgb / a.a, 0.0, 1.0), pow(d, uContrast));
+}
+`;
+
+// ── pigment threads ──
+// particle state (float, S×S): xy = position (uv), zw = anchor — where the particle's last drawn segment ended.
+// A segment anchor -> position is drawn only once it is ≥ 1.2 thread px long (a line shorter than a pixel mostly
+// rasterises to nothing, and a particle moves a fraction of a pixel per step); then the anchor moves up.
+export const THR_STEP = HEAD + `
+uniform sampler2D uP, uV; uniform vec2 uVRes, uTRes; uniform float uDt, uTime, uRespawn;
+void main(){
+  vec4 p = texture2D(uP, vUv);
+  vec2 x = p.xy;
+  vec2 anchor = length((p.xy - p.zw) * uTRes) >= 1.2 ? p.xy : p.zw;   // drawn last step -> start the next one there
+  vec2 v0 = bl(uV, x, uVRes).xy / uVRes;
+  vec2 v1 = bl(uV, x + 0.5 * uDt * v0, uVRes).xy / uVRes;
+  vec2 nx = x + uDt * v1;
+  float h = hash12(vUv * 431.7 + fract(uTime * 0.731) * 97.0);
+  bool fresh = p.x < 0.0 || nx.x <= 0.0 || nx.y <= 0.0 || nx.x >= 1.0 || nx.y >= 1.0 || h < uRespawn * uDt;
+  if (fresh) {
+    vec2 r = vec2(hash12(vUv * 913.1 + uTime), hash12(vUv * 271.9 - uTime * 1.37));
+    gl_FragColor = vec4(r, r);                       // anchor = pos: nothing drawn until it has moved
+  } else gl_FragColor = vec4(nx, anchor);
+}
+`;
+export const THR_VS = `
+attribute float aIdx;        // 2 per particle: 0 = anchor end, 1 = current end
+uniform sampler2D uP; uniform float uS; uniform vec2 uTRes;
+varying float vId;
+void main(){
+  float i = floor(aIdx * 0.5), e = aIdx - 2.0 * i;
+  vec2 st = (vec2(mod(i, uS), floor(i / uS)) + 0.5) / uS;
+  vec4 p = texture2D(uP, st);
+  vec2 x = e > 0.5 ? p.xy : p.zw;
+  vId = i;
+  // not yet a pixel long (or just respawned): park both ends off screen, nothing is drawn
+  if (length((p.xy - p.zw) * uTRes) < 1.2) x = vec2(-2.0);
+  gl_Position = vec4(x * 2.0 - 1.0, 0.0, 1.0);
+}
+`;
+// colour from the paint under the thread: deeper / lighter of the same pigment, a palette colour, or a fixed colour
+export const THR_FS = `
+precision highp float;
+uniform sampler2D uY, uLut; uniform vec2 uTRes;
+uniform float uMode, uAmt, uHide; uniform vec3 uCol;
+varying float vId;
+float hash11(float n){ return fract(sin(n * 12.9898) * 43758.5453); }
+void main(){
+  vec2 uv = gl_FragCoord.xy / uTRes;
+  vec4 y = texture2D(uY, uv);
+  float a = max(y.a, 0.0);
+  vec3 pig = exp(-y.rgb / max(a, 1e-4));                 // linear reflectance of the paint here
+  vec3 c;
+  if (uMode < 0.5) c = pig * pig * 0.85;                   // deeper: twice the pigment
+  else if (uMode < 1.5) c = mix(pig, vec3(1.0), 0.55);     // lighter
+  else if (uMode < 2.5) c = pow(texture2D(uLut, vec2(hash11(vId) * 0.99609 + 0.00195, 0.5)).rgb, vec3(2.2));
+  else c = pow(uCol, vec3(2.2));
+  // as visible as the paint it lies in: weighted by coverage (thin paint is opaque at a high hiding power)
+  float cover = 1.0 - exp(-a * uHide);
+  float al = uAmt * smoothstep(0.0, 0.35, cover) * (0.55 + 0.45 * hash11(vId + 7.0));
+  gl_FragColor = vec4(pow(c, vec3(1.0 / 2.2)), al);
+}
+`;
 export const RENDER = HEAD + `
 uniform sampler2D uY;
 uniform vec2 uYRes, uCanvas;
@@ -525,6 +615,10 @@ uniform vec3 uGround, uBg; // sRGB
 uniform vec4 uCursor;      // centre (sim px), radius (sim px), alpha
 uniform vec4 uGrade;       // contrast (S-curve), saturation, black point, white point — on the display image
 uniform sampler2D uS;      // silicone: r soaked, g heat, a fresh beads
+uniform sampler2D uThr;    // pigment threads (premultiplied sRGB, coverage)
+uniform float uThrOn;
+uniform vec2 uTRes;        // thread layer resolution
+uniform vec2 uPool;        // edge pooling amount, width (paint px)
 uniform vec2 uSilView;     // show silicone (0..1), show heat glow (view only)
 
 vec3 toLin(vec3 c){ return pow(max(c, 0.0), vec3(2.2)); }
@@ -557,13 +651,30 @@ void main(){
     vec3 ground = toLin(uGround) * (1.0 - uWeave * 0.06 * (1.0 - weave));
     float aG = a * (1.0 + uGrain * (gr - 0.5) * 1.6 * (1.0 - smoothstep(0.2, 2.0, a)));
     aG = max(aG, 0.0);
-    vec3 pig = exp(-y.rgb / max(a, 1e-4));            // mixed pigment colour (linear reflectance)
-    vec3 kOD = y.rgb * (aG / max(a, 1e-4));
+    vec3 odn = y.rgb / max(a, 1e-4);                   // optical density of the mixed pigment
+    // edge pooling: pigment gathers where the paint thins at an edge and along borders between colours
+    if (uPool.x > 0.0) {
+      float w = uPool.y;
+      vec4 l = bl(uY, (spc - vec2(w, 0.0)) / uYRes, uYRes), r = bl(uY, (spc + vec2(w, 0.0)) / uYRes, uYRes);
+      vec4 b = bl(uY, (spc - vec2(0.0, w)) / uYRes, uYRes), t = bl(uY, (spc + vec2(0.0, w)) / uYRes, uYRes);
+      float ga = length(vec2(r.a - l.a, t.a - b.a)) / (2.0 * w);                       // thickness edge
+      vec3 nl = l.rgb / max(l.a, 1e-4), nr = r.rgb / max(r.a, 1e-4), nb = b.rgb / max(b.a, 1e-4), nt = t.rgb / max(t.a, 1e-4);
+      float gc = length(vec2(length(nr - nl), length(nt - nb))) / (2.0 * w);          // colour border
+      float edge = clamp(ga * 6.0 / (0.3 + a) + gc * 1.5, 0.0, 1.0) * smoothstep(0.02, 0.25, a);
+      odn *= 1.0 + 1.4 * uPool.x * edge;
+    }
+    vec3 pig = exp(-odn);                              // mixed pigment colour (linear reflectance)
+    vec3 kOD = odn * aG;
     float cover = 1.0 - exp(-aG * uHide);
     vec3 paint;
     if (uMedium < 0.5) paint = mix(ground, pig, cover);
     else if (uMedium < 1.5) paint = ground * exp(-kOD * uHide * 0.5);
     else paint = ground + pig * cover * uGlow + pig * pig * pow(cover, 3.0) * uGlow * 0.6;
+    // pigment threads, finer than the paint grid, lie in the paint (so the relief and gloss below apply to them)
+    if (uThrOn > 0.5) {
+      vec4 th = bl(uThr, spc / uYRes, uTRes);
+      if (th.a > 0.002) paint = mix(paint, toLin(th.rgb / th.a), clamp(th.a, 0.0, 1.0));
+    }
     // relief
     float e = max(1.0, pxs) * 1.5;
     float gx = (hgt(spc + vec2(e, 0.0)) - hgt(spc - vec2(e, 0.0))) / (2.0 * e);

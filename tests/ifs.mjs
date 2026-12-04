@@ -49,6 +49,25 @@ for (const name of Object.keys(IFS_PRESETS)) {
   }
   ok(!nan, 'random IFS: histogram stays finite');
 }
+// the allocation-free chaos-game variations match the reference ones (checked through Hist.run vs. a slow reference)
+{
+  const f = Object.assign(makeIfs('Gnarl knot'), { sym: 1 }); fit(f, 1);
+  let s1 = 7, s2 = 7; const r1 = () => (s1 = (s1 * 16807) % 2147483647) / 2147483647, r2 = () => (s2 = (s2 * 16807) % 2147483647) / 2147483647;
+  const h = new Hist(64, 64); h.run(f.maps, f, 3000, 1, r1);
+  // slow reference: same chaos game with variation()
+  let x = 0.1, y = 0.1, c = 0.5; const cum = []; let tot = 0; for (const m of f.maps) { tot += m.w; cum.push(tot); }
+  const ref = new Float32Array(64 * 64), half = 32, z = f.zoom * half;
+  for (let it = 0; it < 3020; it++) {
+    const r = r2() * tot; let k = 0; while (k < f.maps.length - 1 && cum[k] < r) k++;
+    const M = mapMatrix(f.maps[k]); let nx = M[0] * x + M[1] * y + M[4], ny = M[2] * x + M[3] * y + M[5];
+    const m = f.maps[k]; if (m.v !== 'linear' && m.vw > 0) { const v = variation(m.v, nx, ny); nx += (v[0] - nx) * m.vw; ny += (v[1] - ny) * m.vw; }
+    if (!(nx > -1e4 && nx < 1e4 && ny > -1e4 && ny < 1e4)) { nx = r2() * 2 - 1; ny = r2() * 2 - 1; }
+    x = nx; y = ny; if (it < 20) continue;
+    const px = (x - f.c[0]) * z + 32 + f.o[0] * half, py = (y - f.c[1]) * z + 32 + f.o[1] * half;
+    if (px >= 0 && py >= 0 && px < 64 && py < 64) ref[(py | 0) * 64 + (px | 0)]++;
+  }
+  ok(h.cnt.every((v, i) => v === ref[i]), 'fast chaos game (inline variations) matches the reference point for point');
+}
 // variations finite near the origin
 ok(VARIATIONS.every(v => variation(v, 1e-9, 0).every(Number.isFinite)), 'variations finite at the origin');
 // pigment model round trip

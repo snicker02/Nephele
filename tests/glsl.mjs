@@ -7,7 +7,7 @@ import { tmpdir } from 'os';
 const dir = mkdtempSync(join(tmpdir(), 'nephele-glsl-'));
 let bad = 0;
 for (const [name, src] of Object.entries(S)) {
-  const ext = name === 'VERT' ? 'vert' : 'frag';
+  const ext = name === 'VERT' || name.endsWith('_VS') ? 'vert' : 'frag';
   const f = join(dir, `${name}.${ext}`);
   writeFileSync(f, '#version 100\n' + src);
   try { execSync(`glslangValidator ${f}`, { stdio: 'pipe' }); console.log('ok  ', name); }

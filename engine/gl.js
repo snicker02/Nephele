@@ -13,12 +13,13 @@ export function compile(gl, type, src) {
 }
 
 export class Program {
-  constructor(gl, vs, fs) {
+  // attr: the one vertex attribute, bound to location 0 (the quad's aPos, or a point / line attribute)
+  constructor(gl, vs, fs, attr = 'aPos') {
     this.gl = gl;
     const p = gl.createProgram();
     gl.attachShader(p, vs);
     gl.attachShader(p, compile(gl, gl.FRAGMENT_SHADER, fs));
-    gl.bindAttribLocation(p, 0, 'aPos');
+    gl.bindAttribLocation(p, 0, attr);
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('Program link failed: ' + gl.getProgramInfoLog(p));
     this.p = p;
@@ -91,4 +92,32 @@ export function byteTex(gl, w, h, data) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   return { t, w, h };
+}
+
+// RGBA8 render target, LINEAR (threads layer, emitter)
+export function byteTarget(gl, w, h) {
+  const o = byteTex(gl, w, h);
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, o.t, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  o.fb = fb;
+  return o;
+}
+
+// A float format we can render into AND blend additively into (for drawing chaos-game points): half float
+// (blending comes with EXT_color_buffer_half_float), else float32 with EXT_float_blend. null if neither.
+export function pickBlendFloat(gl) {
+  const ok = (type) => {
+    const o = target(gl, 4, 4, type);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, o.fb);
+    const good = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(o.fb); gl.deleteTexture(o.t);
+    return good;
+  };
+  const hf = gl.getExtension('OES_texture_half_float');
+  if (hf && gl.getExtension('EXT_color_buffer_half_float') && ok(hf.HALF_FLOAT_OES)) return { type: hf.HALF_FLOAT_OES, name: 'float16' };
+  if (gl.getExtension('OES_texture_float') && gl.getExtension('WEBGL_color_buffer_float') && gl.getExtension('EXT_float_blend') && ok(gl.FLOAT)) return { type: gl.FLOAT, name: 'float32' };
+  return null;
 }

@@ -40,9 +40,9 @@ with sync_playwright() as p:
       const tool = (type, extra) => Object.assign({ type, x: 0.5, y: 0.5, r: 0.25, strength: type === 'heat' ? 1.5 : 0.6, vx: 0, vy: 0, od: [0, 0, 0], silPts: [] }, extra || {});
       const run = (steps, s, t) => { for (let i = 0; i < steps; i++) f.step(1 / 60, s, U, view, typeof t === 'function' ? t(i) : t); };
       const out = {};
-      // A: silicone everywhere in the paint, nothing else — no cells may appear
+      // A: silicone in the paint (brushed in with silicone-loaded paint), no heat, no drops — no cells may appear
       cover(); Y0 = f.readPaint()[((T.yh >> 1) * T.yw + (T.yw >> 1)) * 4 + 3];
-      run(180, base({ seedSil: 1, brushSil: 1 }), null);
+      run(180, base({ brushSil: 1 }), (i) => tool('paint', { x: 0.2 + 0.6 * (i % 60) / 60, y: 0.3 + 0.4 * Math.floor(i / 60) / 2, r: 0.2, od: [1, 1, 1] }));
       let S = f.readSilicone(); let mx = 0; for (let i = 2; i < S.length; i += 4) mx = Math.max(mx, S[i]);
       let sil = 0; for (let i = 0; i < S.length; i += 4) sil = Math.max(sil, S[i]);
       out.A = { maxC: mx, silicone: sil };
@@ -78,7 +78,7 @@ with sync_playwright() as p:
       return out;
     }""")
     print(json.dumps(r))
-    check(r['A']['silicone'] > 0.05 and r['A']['maxC'] == 0, f"no automatic cells: silicone in the paint {r['A']['silicone']:.2f}, cell field max {r['A']['maxC']}")
+    check(r['A']['silicone'] > 0.05 and r['A']['maxC'] == 0, f"no automatic cells: silicone brushed into the paint {r['A']['silicone']:.2f}, cell field max {r['A']['maxC']}")
     check(r['C']['cells'] > 4 * max(r['B']['cells'], 0.002), f"silicone + heat makes far more cells than heat alone ({r['C']['cells']*100:.1f}% vs {r['B']['cells']*100:.1f}%)")
     check(r['Cdrops']['maxC'] == 0, f"drops alone pop nothing by default (cell field peak {r['Cdrops']['maxC']:.1f})")
     check(r['D']['maxC'] > 0.5, f"with 'drops pop cells' ticked they do (cell field peak {r['D']['maxC']:.1f})")

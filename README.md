@@ -59,6 +59,15 @@ Cells open **only where the heat gun meets silicone**. There is no automatic cel
 - **Each cell uses up its silicone**, so the next one opens somewhere else.
 - **Settings** in the Cells tab: how easily cells open, size, lacing, opening time, spread, and how much lower paint shows.
 
+## Detail
+
+- **The pour is drawn at full paint resolution.** The chaos-game points are drawn additively on the GPU into a half-float accumulator, which decays by the persistence and is log tone-mapped to the pour. The CPU only generates the points (an allocation-free loop with inline variations), plus a coarse histogram for the orbit wind and the reference density. Before, the pour was a CPU histogram at half resolution. Where the GPU can't blend into float targets, Nephele falls back to that coarse pour (the status bar says so).
+- **Bleed is 0 by default.** The ink scenes keep a little.
+- **Pigment threads** (Look → Detail): tens of thousands of tracer particles ride the flow and draw thin lines into a layer at 2× the paint resolution. That layer moves with the paint (MacCormack) and fades over the thread length. Each particle draws only once it has moved at least about a pixel, because a shorter line rasterises to nothing. Threads appear only where there is visible paint.
+  - Colours: *deeper* (the paint's own pigment, doubled), *lighter*, *palette*, or *one colour*.
+  - The threads need vertex texture fetch and a blendable float target.
+- **Edge pooling** (Look → Detail): pigment gathers where the paint thins at an edge and along borders between colours, like a coffee ring or a watercolour edge.
+
 ## Paint and look
 
 - **Palette:** a gradient that the IFS colour walk runs along. Choose a built-in palette, edit up to 32 stops, pick from the shared **Iris** gradient library, or roll a random one.
@@ -102,7 +111,7 @@ No build step and no dependencies. Plain ES modules on WebGL1. Float or half-flo
 index.html  main.js  styles.css  snicker-ui.js
 engine/  gl.js  fluid.js  shaders.js  ifs.js  gnarl.js  palette.js  recorder.js
 ui/      tabs.js  editor.js
-tests/   glsl.mjs (glslangValidator)  ifs.mjs (maths)  palette.mjs (stops, Iris round trip)  image.py (paint from an image)  layout.py / editor.py / gnarl.py / cells.py / shot.py (headless Chrome)
+tests/   glsl.mjs (glslangValidator)  ifs.mjs (maths)  palette.mjs (stops, Iris round trip)  image.py (paint from an image)  detail.py (pour resolution, threads, edge pooling)  layout.py / editor.py / gnarl.py / cells.py / shot.py (headless Chrome)
 ```
 
 ```
@@ -112,6 +121,7 @@ python3 -m http.server 8765 &  python3 tests/layout.py /tmp
 
 ## Changelog
 
+- **0.6.0** — detail: the fractal pour is drawn at full paint resolution on the GPU (the CPU chaos game is faster too). Bleed is off by default. New pigment threads (fine lines finer than the paint grid that ride the flow) and edge pooling.
 - **0.5.4** — an image on the board no longer fades: *Paint stays* applies only while fractal paint is pouring.
 - **0.5.3** — Paint from an image shows only the image: Fractal paint (pour + feedback) switches off by itself, and the IFS forces still stir the image. New Layers checkbox; Clear, Start and the scenes switch it back on.
 - **0.5.2** — palette: up to 32 colour stops (was 8). Iris gradients are used exactly, with no colours lost, and stops blend in sRGB like Iris. Smarter ＋ / −.
