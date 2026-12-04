@@ -48,6 +48,17 @@ Press **△ Flame** (or **△ Build flame** / **✦ From scratch** in the IFS ta
 - **Drift**: the maps sway over time, so the attractor and its forces keep moving.
 - **Move tool**: drag the attractor around the board.
 
+## Silicone and the heat gun
+
+Cells open **only where you put them**. There is no automatic cell option, so silicone in the paint does nothing on its own.
+
+- **💧 Silicone** (tool 5): **drops** from a dropper or a fine **mist** from a spray bottle. Drops pop a few small cells where they land. You can also load the IFS pour or the brush paint with silicone, but that still needs heat or drops before any cells open.
+- **🔥 Heat gun** (tool 6): cells bloom wherever there is silicone, and only rarely without it. The heat lingers about a second, and the hot air barely moves the paint. It uses the brush size.
+- **How a cell forms:** each cell is a paraboloid in a cell field C, and C moves only the paint, not the fluid. The paint is displaced by `v = −k∇C` in conservative form. Inside the cell `ΔC` is constant, so the opening thins evenly to a flat floor and the paint piles into a crisp rim. The **lower paint** colour rises into the opening.
+- **Lacing:** a ring of tiny satellite cells strung around the rim. An angle-dependent outline would herd the paint into radial spokes, so cells stay round.
+- **Each cell uses up its silicone**, so the next one opens somewhere else.
+- **Settings** in the Cells tab: how easily cells open, size, lacing, opening time, spread, and how much lower paint shows.
+
 ## Paint and look
 
 - **Palette:** a gradient that the IFS colour walk runs along. Choose a built-in palette, edit the stops, pick from the shared **Iris** gradient library, or roll a random one.
@@ -78,7 +89,7 @@ Press **△ Flame** (or **△ Build flame** / **✦ From scratch** in the IFS ta
 | Pan | right / middle drag | two-finger drag |
 | Fit | F, double-click | double-tap |
 
-Keys: E flame editor / Start · Space pause · C clear · V calm · S surprise · X stars · P PNG · 1–4 tools.
+Keys: E flame editor / Start · 1–6 tools · Space pause · C clear · V calm · S surprise · X stars · P PNG.
 
 ## Build
 
@@ -88,7 +99,7 @@ No build step and no dependencies. Plain ES modules on WebGL1. Float or half-flo
 index.html  main.js  styles.css  snicker-ui.js
 engine/  gl.js  fluid.js  shaders.js  ifs.js  gnarl.js  palette.js  recorder.js
 ui/      tabs.js  editor.js
-tests/   glsl.mjs (glslangValidator)  ifs.mjs (maths)  layout.py / editor.py / gnarl.py / shot.py (headless Chrome)
+tests/   glsl.mjs (glslangValidator)  ifs.mjs (maths)  layout.py / editor.py / gnarl.py / cells.py / shot.py (headless Chrome)
 ```
 
 ```
@@ -98,6 +109,7 @@ python3 -m http.server 8765 &  python3 tests/layout.py /tmp
 
 ## Changelog
 
+- **0.5.0** — 💧 silicone (drops / mist, or in the pour / brush) and the 🔥 heat gun. Cells open only where you use them, with no automatic cells. They have flat-floored openings, crisp rims and lacing, and the lower paint colour shows through. New Cells tab.
 - **0.4.0** — gnarl field: 7 inner waves, 4 outer waves, 4 layouts (straight, polar rosette, mirrored, woven), inner amount, angle, octaves, wobble, streamline preview, 🎲 Random gnarl. The defaults reproduce the 0.3 field exactly. New scenes: Gnarl rosette, Woven bark.
 - **0.3.0** — Grade controls in Look: contrast, saturation, black / white point, Auto levels. The default grade (contrast 1.25, saturation 1.12) lifts the muddy mid-tones that subtractive mixing produces.
 - **0.2.0** — flame editor: build the IFS from scratch with Campfire-style triangles over a live attractor preview, then ▶ Start. Drift now starts from the flame as built.
