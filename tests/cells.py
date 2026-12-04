@@ -15,7 +15,7 @@ with sync_playwright() as p:
     pg.goto('http://localhost:8765/index.html'); pg.wait_for_function('window.nephele')
     pg.evaluate("window.nephele.runScene('Orion glow')"); pg.wait_for_timeout(2500)
     r = pg.evaluate("""async () => {
-      const { uniforms, animate } = await import('./engine/ifs.js?v=0.5.0');
+      const { uniforms, animate } = await import('./engine/ifs.js?v=' + window.nephele.version);
       const n = window.nephele, f = n.fluid, T = f.T; n.setPaused(true);
       const P = n.P, U = uniforms(animate(P.ifs, 0)), view = { c: P.ifs.c, o: P.ifs.o, zoom: P.ifs.zoom * P.ifs.zoomMul };
       const base = (extra) => Object.assign({}, P, { iters: 20, seed: 0, ifsForce: 0, turb: 0, gnarl: 0, wind: 0, feedback: 0, paintKeep: 1, cells: Object.assign(n.cellParams(), extra || {}) });
@@ -53,11 +53,26 @@ with sync_playwright() as p:
       cover();
       const drops = (i) => tool('silicone', { silPts: i % 5 ? [] : [[0.5 + (Math.random() - 0.5) * 0.2, 0.5 + (Math.random() - 0.5) * 0.2, 0.06, 1.5]] });
       run(60, base(), drops);
-      out.Cdrops = disc(f.readSilicone(), f.readPaint(), 0.25);
+      out.Cdrops = disc(f.readSilicone(), f.readPaint(), 0.25);        // default: drops alone pop nothing
       run(120, base(), tool('heat'));
       out.C = disc(f.readSilicone(), f.readPaint(), 0.25);
       run(240, base(), null);   // heat lingers ~1 s, then the cells set
       out.Cset = disc(f.readSilicone(), f.readPaint(), 0.25);
+      // D: "drops pop cells on their own" ticked
+      cover(); run(60, base({ dropRate: 3 }), drops);
+      out.D = disc(f.readSilicone(), f.readPaint(), 0.25);
+      // E: silicone over the whole board, heat on one small disc at the left, a moving fluid: no cells outside it
+      cover();
+      const sE = Object.assign(base(), { turb: 0.35 });
+      for (let i = 0; i < 60; i++) { const sp = []; for (let k = 0; k < 16; k++) sp.push([Math.random(), Math.random(), 0.05, 1]); f.step(1/60, sE, U, view, tool('silicone', { silPts: sp })); }
+      for (let i = 0; i < 120; i++) f.step(1/60, sE, U, view, tool('heat', { x: 0.3, r: 0.15 }));
+      { const S = f.readSilicone(), m = Math.min(T.yw, T.yh); let ins = 0, outs = 0;
+        for (let y = 0; y < T.yh; y += 2) for (let x = 0; x < T.yw; x += 2) {
+          if (S[(y * T.yw + x) * 4 + 2] <= 1) continue;
+          // hot zone (heat above the threshold reaches ~0.18) + one big cell's reach (rim + lacing ~0.11) + drift
+          if (Math.hypot(x - 0.3 * T.yw, y - 0.5 * T.yh) / (m / 2) < 0.38) ins++; else outs++;
+        }
+        out.E = { inside: ins, outside: outs }; }
       const Yf = f.readPaint(); let nan = false; for (let i = 0; i < Yf.length; i++) if (!Number.isFinite(Yf[i])) { nan = true; break; }
       out.nan = nan;
       return out;
@@ -65,7 +80,9 @@ with sync_playwright() as p:
     print(json.dumps(r))
     check(r['A']['silicone'] > 0.05 and r['A']['maxC'] == 0, f"no automatic cells: silicone in the paint {r['A']['silicone']:.2f}, cell field max {r['A']['maxC']}")
     check(r['C']['cells'] > 4 * max(r['B']['cells'], 0.002), f"silicone + heat makes far more cells than heat alone ({r['C']['cells']*100:.1f}% vs {r['B']['cells']*100:.1f}%)")
-    check(r['Cdrops']['maxC'] > 0.5, f"silicone drops pop cells where they land (cell field peak {r['Cdrops']['maxC']:.1f})")
+    check(r['Cdrops']['maxC'] == 0, f"drops alone pop nothing by default (cell field peak {r['Cdrops']['maxC']:.1f})")
+    check(r['D']['maxC'] > 0.5, f"with 'drops pop cells' ticked they do (cell field peak {r['D']['maxC']:.1f})")
+    check(r['E']['inside'] > 20 and r['E']['outside'] == 0, f"cells only under the heat gun: {r['E']['inside']} cell pixels in the heated area (+ one cell's reach), {r['E']['outside']} outside")
     check(r['C']['holes'] > 0.03, f"cells open holes in the paint ({r['C']['holes']*100:.1f}% of the heated disc)")
     check(r['Cset']['maxC'] < r['C']['maxC'], 'cells set within a few seconds after the heat stops')
     check(not r['nan'], 'paint stays finite')

@@ -10,8 +10,8 @@ with sync_playwright() as p:
     pg.add_init_script("localStorage.setItem('nephele.seen','1'); localStorage.setItem('nephele.settings.v1', JSON.stringify({res:512}));")
     pg.goto('http://localhost:8765/index.html'); pg.wait_for_function('window.nephele')
     res = pg.evaluate("""async () => {
-      const { gnarlForce, INNER, OUTER, LAYOUT } = await import('./engine/gnarl.js?v=0.4.0');
-      const { uniforms } = await import('./engine/ifs.js?v=0.4.0');
+      const { gnarlForce, INNER, OUTER, LAYOUT } = await import('./engine/gnarl.js?v=' + window.nephele.version);
+      const { uniforms } = await import('./engine/ifs.js?v=' + window.nephele.version);
       const n = window.nephele; n.setPaused(true);
       const f = n.fluid, T = f.T, [wx, wy] = f.world();
       const view = { c: [0, 0], o: [0, 0], zoom: 1 };

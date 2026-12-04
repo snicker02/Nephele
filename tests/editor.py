@@ -22,7 +22,7 @@ with sync_playwright() as p:
     check(pg.evaluate('window.nephele.P.ifs.maps.length') == 1, 'from scratch: one transform')
     off = pg.evaluate("(() => { const r = document.getElementById('gl').getBoundingClientRect(); return [r.left, r.top]; })()")
     def tri(i):
-        return pg.evaluate(f"""(async () => {{ const {{ mapMatrix }} = await import('./engine/ifs.js?v=0.2.0');
+        return pg.evaluate(f"""(async () => {{ const {{ mapMatrix }} = await import('./engine/ifs.js?v=' + window.nephele.version);
           const e = window.nephele.editor; return e.tri(mapMatrix(window.nephele.P.ifs.maps[{i}])); }})()""")
     def drag(a, bpt, button='left'):
         pg.mouse.move(off[0] + a[0], off[1] + a[1]); pg.mouse.down(button=button)

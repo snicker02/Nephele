@@ -50,10 +50,10 @@ Press **△ Flame** (or **△ Build flame** / **✦ From scratch** in the IFS ta
 
 ## Silicone and the heat gun
 
-Cells open **only where you put them**. There is no automatic cell option, so silicone in the paint does nothing on its own.
+Cells open **only where the heat gun meets silicone**. There is no automatic cell option, so silicone in the paint, or freshly dropped, does nothing on its own. If you want drops to pop cells by themselves, tick **Drops pop cells on their own**; it's off by default.
 
-- **💧 Silicone** (tool 5): **drops** from a dropper or a fine **mist** from a spray bottle. Drops pop a few small cells where they land. You can also load the IFS pour or the brush paint with silicone, but that still needs heat or drops before any cells open.
-- **🔥 Heat gun** (tool 6): cells bloom wherever there is silicone, and only rarely without it. The heat lingers about a second, and the hot air barely moves the paint. It uses the brush size.
+- **💧 Silicone** (tool 5): **drops** from a dropper or a fine **mist** from a spray bottle. Fresh drops show as glassy beads, and soaked-in silicone as a faint glossy sheen (*Show silicone*). You can also load the IFS pour or the brush paint with silicone, but that still needs heat or drops before any cells open.
+- **🔥 Heat gun** (tool 6): cells bloom where it heats silicone, and only rarely without it. The heat stays where you put it (the flow doesn't carry it), fades in about half a second, and glows orange in the view while it lasts. Cells need real heat, so the fading warmth where the gun has been doesn't open any. The hot air barely moves the paint. It uses the brush size.
 - **How a cell forms:** each cell is a paraboloid in a cell field C, and C moves only the paint, not the fluid. The paint is displaced by `v = −k∇C` in conservative form. Inside the cell `ΔC` is constant, so the opening thins evenly to a flat floor and the paint piles into a crisp rim. The **lower paint** colour rises into the opening.
 - **Lacing:** a ring of tiny satellite cells strung around the rim. An angle-dependent outline would herd the paint into radial spokes, so cells stay round.
 - **Each cell uses up its silicone**, so the next one opens somewhere else.
@@ -109,6 +109,7 @@ python3 -m http.server 8765 &  python3 tests/layout.py /tmp
 
 ## Changelog
 
+- **0.5.1** — cells only under the heat gun. Drops no longer pop cells by themselves (optional checkbox), heat is no longer carried by the flow, and cells need real heat. Silicone is now visible (glassy beads, faint sheen), and the heat glows in the view.
 - **0.5.0** — 💧 silicone (drops / mist, or in the pour / brush) and the 🔥 heat gun. Cells open only where you use them, with no automatic cells. They have flat-floored openings, crisp rims and lacing, and the lower paint colour shows through. New Cells tab.
 - **0.4.0** — gnarl field: 7 inner waves, 4 outer waves, 4 layouts (straight, polar rosette, mirrored, woven), inner amount, angle, octaves, wobble, streamline preview, 🎲 Random gnarl. The defaults reproduce the 0.3 field exactly. New scenes: Gnarl rosette, Woven bark.
 - **0.3.0** — Grade controls in Look: contrast, saturation, black / white point, Auto levels. The default grade (contrast 1.25, saturation 1.12) lifts the muddy mid-tones that subtractive mixing produces.
