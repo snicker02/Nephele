@@ -6,6 +6,13 @@
 //   Y   paint      rgb = Σ amount·OD (optical density, premultiplied)   a = amount of paint
 //   E   emitter    RGBA8 from the chaos game: rgb = pigment colour (sRGB), a = log density of the attractor
 //   W   wind       RGBA8: rg = mean orbit jump direction (0.5 = 0)
+//   S   silicone   r = silicone in the paint   g = heat   b = cell potential C (px²)   a = fresh silicone (just dropped)
+//
+// Cells (no automatic cells): they nucleate only where the user put silicone and/or heat — silicone drops pop a
+// few where they land, the heat gun blooms them where there is silicone (and rarely without). A cell is a blob
+// in C; the paint (only the paint, not the incompressible fluid) is displaced by v = −k∇C in conservative form,
+// so the centre thins (div v = −kΔC > 0) and the rim thickens into a lacy ring; the opening fills with the
+// "lower paint" colour.
 //
 // Paint mixes like pigment: the colour of a mix is exp(-Σ a·OD / Σ a), the same Beer–Lambert model as Chysis.
 //
@@ -196,7 +203,11 @@ void main(){
     float R = max(uTool.z, 1e-3);
     float fall = exp(-dot(d, d) / (R * R));
     if (uTool2.z < 2.5) F += uTool2.xy * fall * uTool.w * 6.0;
-    else { float r = length(d); F += vec2(-d.y, d.x) / max(r, 1e-3) * fall * uTool.w * 2.5 * smoothstep(0.0, 0.3 * R, r); }
+    else if (uTool2.z < 3.5) { float r = length(d); F += vec2(-d.y, d.x) / max(r, 1e-3) * fall * uTool.w * 2.5 * smoothstep(0.0, 0.3 * R, r); }
+    else if (uTool2.z < 4.5) {
+      // heat gun: a gentle breath of hot air along the stroke (smooth: pixel noise here would shred the cells)
+      F += uTool2.xy * 0.02 * fall * uTool.w;
+    }
   }
   v += F * uPxW * uDt;
   gl_FragColor = vec4(v, 0.0, 1.0);
@@ -402,6 +413,101 @@ void main(){ gl_FragColor = texture2D(uSrcT, vUv); }
 export const RESAMPLE = HEAD + `
 uniform sampler2D uSrcT; uniform vec2 uSrcRes;
 void main(){ gl_FragColor = bl(uSrcT, vUv, uSrcRes); }
+`;
+
+// silicone / heat / cell field: advect, sources, decay, nucleation
+export const SIL = HEAD + `
+uniform sampler2D uS, uV, uY, uE;
+uniform vec2 uVRes, uYRes, uWorld;
+uniform float uDt, uSeedSil, uBrushSil, uStepSeed;
+uniform vec4 uTool;      // pos uv, radius world, strength
+uniform vec4 uTool2;     // vel, type, 0
+uniform vec4 uSilPts[16];  // uv.xy, radius (world), amount
+uniform float uSilN;
+uniform vec4 uCell;      // heat rate, drop spawn rate, base radius (px), lace
+uniform vec2 uCell2;     // grid (px), decay (1/s)
+
+void main(){
+  vec2 vel = bl(uV, vUv, uVRes).xy / uVRes;
+  vec4 s = bl(uS, vUv - uDt * vel, uYRes);
+  float tr = s.a * min(1.0, 1.5 * uDt);          // fresh silicone soaks into the paint
+  s.r += tr; s.a -= tr;
+  s.g *= exp(-1.2 * uDt);                        // heat lingers for a second or so
+  s.b *= exp(-uCell2.y * uDt);                   // a cell sets
+  s.r *= exp(-0.02 * uDt);
+  // silicone carried by the IFS pour and the brush
+  s.r += texture2D(uE, vUv).a * uSeedSil * uDt * 0.6;
+  vec2 d = (vUv - uTool.xy) * uWorld * 2.0;
+  float Rt = max(uTool.z, 1e-3);
+  if (uTool2.z > 0.5 && uTool2.z < 1.5) s.r += uBrushSil * exp(-dot(d, d) / (0.35 * Rt * Rt)) * uTool.w * 3.0 * uDt;
+  if (uTool2.z > 3.5 && uTool2.z < 4.5) s.g = min(3.0, s.g + exp(-dot(d, d) / (Rt * Rt)) * uTool.w * 2.5 * uDt);
+  for (int i = 0; i < 16; i++) {
+    if (float(i) >= uSilN) break;
+    vec4 q = uSilPts[i];
+    float k = 1.0 - smoothstep(0.6 * q.z, q.z, length((vUv - q.xy) * uWorld * 2.0));
+    s.a += k * q.w;
+  }
+  // nucleation: at most one cell per grid square per step, decided identically by every pixel of the square
+  vec2 off = fract(vec2(uStepSeed * 0.1237, uStepSeed * 0.3711)) * uCell2.x;   // grid moves every step: no seams
+  vec2 pp = vUv * uYRes + off;
+  vec2 g = floor(pp / uCell2.x);
+  float r0 = hash12(g * 1.37 + uStepSeed), r1 = hash12(g + 17.1 + uStepSeed * 0.7);
+  float r2 = hash12(g + 41.3 + uStepSeed * 1.3), r3 = hash12(g + 7.7 + uStepSeed * 0.31);
+  float rad = min(uCell.z * (0.5 + 2.0 * r3 * r3), 0.27 * uCell2.x);
+  vec2 c = (g + 0.5) * uCell2.x + (vec2(r1, r2) * 2.0 - 1.0) * max(0.0, 0.5 * uCell2.x - 1.8 * rad);
+  vec2 cuv = (c - off) / uYRes;
+  vec4 sc = texture2D(uS, cuv);
+  float paint = smoothstep(0.03, 0.3, texture2D(uY, cuv).a);
+  float p = (uCell.x * sc.g * (0.04 + sc.r + sc.a) + uCell.y * smoothstep(0.05, 0.6, sc.a)) * paint * uDt;
+  if (r0 < p) {
+    vec2 dd = pp - c; float dist = length(dd), ang = atan(dd.y, dd.x);
+    // the cell: a paraboloid C = ½R²(1 − d²/R²). Its Laplacian is −2 everywhere inside, so the paint thins evenly
+    // into a flat-floored opening, and the kink at d = R piles the pushed paint into a crisp rim. (An
+    // angle-dependent outline would herd paint into radial spokes, so the outline stays round.)
+    float add = 0.5 * max(0.0, rad * rad - dist * dist);
+    // lacing: a ring of tiny satellite cells strung around the rim
+    if (uCell.w > 0.0) {
+      float sr = max(0.9, rad * 0.22);
+      for (int j = 0; j < 9; j++) {
+        float hj = hash12(g + vec2(float(j) * 3.1, uStepSeed));
+        float a2 = (float(j) + 0.6 * hj) * 0.6981;               // 2π/9 with jitter
+        float dj = rad * (1.15 + 0.35 * hash12(g + vec2(uStepSeed, float(j) * 5.3)));
+        vec2 sp = c + dj * vec2(cos(a2), sin(a2));
+        float e = length(pp - sp);
+        if (hj < uCell.w * 0.7) add += 0.5 * max(0.0, sr * sr - e * e);
+      }
+    }
+    s.b += add;
+    // the cell uses up the silicone around it, so the next cells open elsewhere instead of piling up here
+    float used = exp(-dist * dist / (2.6 * rad * rad));
+    s.r *= 1.0 - 0.9 * used; s.a *= 1.0 - 0.95 * used;
+  }
+  gl_FragColor = max(s, 0.0);
+}
+`;
+
+// cells move the paint: v = -k grad C (px/s), conservative, opening filled with the lower paint
+export const CELLY = HEAD + `
+uniform sampler2D uY, uS;
+uniform vec2 uYRes;
+uniform float uDt, uCellK, uReveal;
+uniform vec3 uRevealOD;
+void main(){
+  vec2 px = 1.0 / uYRes;
+  // a 2-px stencil: the cell field's slope and curvature without pixel-scale noise
+  float C = texture2D(uS, vUv).b;
+  float L = texture2D(uS, vUv - vec2(2.0 * px.x, 0.0)).b, R = texture2D(uS, vUv + vec2(2.0 * px.x, 0.0)).b;
+  float B = texture2D(uS, vUv - vec2(0.0, 2.0 * px.y)).b, T = texture2D(uS, vUv + vec2(0.0, 2.0 * px.y)).b;
+  if (max(max(C, L), max(max(R, B), T)) < 1e-4) { gl_FragColor = texture2D(uY, vUv); return; }
+  vec2 v = -uCellK * 0.25 * vec2(R - L, T - B);
+  float lap = 0.25 * (L + R + B + T - 4.0 * C);
+  vec4 y = bl(uY, vUv - uDt * v * px, uYRes);
+  float thin = clamp(-uCellK * lap * uDt, -0.3, 0.5);
+  vec4 o = y * (1.0 - thin);
+  // the lower paint rises into the opening (settles at about 2 × reveal paint units: opaque)
+  if (thin > 0.0) o += vec4(uRevealOD, 1.0) * thin * uReveal * 2.0;
+  gl_FragColor = max(o, 0.0);
+}
 `;
 
 export const RENDER = HEAD + `

@@ -4,10 +4,10 @@
 // Chysis's thin-film solver levels paint and lets it stop — that is right for a pour, but a nebula needs paint
 // that billows and curls, so the flow here is a full incompressible solver. The pigment model (optical density,
 // premultiplied, subtractive mixing) is Chysis's.
-import { compile, Program, pickFloat, target, byteTex } from './gl.js?v=0.4.0';
-import * as SH from './shaders.js?v=0.4.0';
+import { compile, Program, pickFloat, target, byteTex } from './gl.js?v=0.5.0';
+import * as SH from './shaders.js?v=0.5.0';
 
-const TOOLTYPE = { none: 0, paint: 1, push: 2, swirl: 3 };
+const TOOLTYPE = { none: 0, paint: 1, push: 2, swirl: 3, heat: 4, silicone: 5 };
 
 export class Fluid {
   constructor(gl) {
@@ -20,7 +20,7 @@ export class Fluid {
     this.p = {
       force: mk(SH.FORCE), curl: mk(SH.CURL), vort: mk(SH.VORT), div: mk(SH.DIV), scale: mk(SH.SCALE),
       jacobi: mk(SH.JACOBI), grad: mk(SH.GRAD), advv: mk(SH.ADVV), dyefx: mk(SH.DYEFX), advy: mk(SH.ADVY),
-      mcc: mk(SH.MCC), splat: mk(SH.SPLAT), image: mk(SH.IMAGE), copy: mk(SH.COPY), resample: mk(SH.RESAMPLE),
+      mcc: mk(SH.MCC), sil: mk(SH.SIL), celly: mk(SH.CELLY), splat: mk(SH.SPLAT), image: mk(SH.IMAGE), copy: mk(SH.COPY), resample: mk(SH.RESAMPLE),
       render: mk(SH.RENDER),
     };
     this.quad = gl.createBuffer();
@@ -43,7 +43,7 @@ export class Fluid {
     const T = {
       yw, yh, vw, vh,
       V: [t(vw, vh), t(vw, vh)], P: [t(vw, vh), t(vw, vh)], D: t(vw, vh), C: t(vw, vh),
-      Y: [t(yw, yh), t(yw, yh)], X: t(yw, yh), Z: t(yw, yh),
+      Y: [t(yw, yh), t(yw, yh)], X: t(yw, yh), Z: t(yw, yh), S: [t(yw, yh), t(yw, yh)],
       E: byteTex(gl, vw, vh), W: byteTex(gl, vw, vh),
     };
     this.T = T;
@@ -55,7 +55,7 @@ export class Fluid {
   free(T) {
     const gl = this.gl;
     const del = (o) => { if (!o) return; gl.deleteTexture(o.t); if (o.fb) gl.deleteFramebuffer(o.fb); };
-    [...T.V, ...T.P, T.D, T.C, ...T.Y, T.X, T.Z, T.E, T.W].forEach(del);
+    [...T.V, ...T.P, T.D, T.C, ...T.Y, T.X, T.Z, ...T.S, T.E, T.W].forEach(del);
   }
   clearTarget(o) {
     const gl = this.gl;
@@ -66,10 +66,10 @@ export class Fluid {
   }
   clearAll() {
     const T = this.T;
-    [...T.V, ...T.P, T.D, T.C, ...T.Y, T.X, T.Z].forEach(o => this.clearTarget(o));
+    [...T.V, ...T.P, T.D, T.C, ...T.Y, T.X, T.Z, ...T.S].forEach(o => this.clearTarget(o));
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
   }
-  clearPaint() { const T = this.T; [...T.Y, T.X, T.Z].forEach(o => this.clearTarget(o)); }
+  clearPaint() { const T = this.T; [...T.Y, T.X, T.Z, ...T.S].forEach(o => this.clearTarget(o)); }
   calm() { const T = this.T; [...T.V, ...T.P].forEach(o => this.clearTarget(o)); }
   resample(src, sw, sh, dst) {
     this.p.resample.use().i1('uSrcT', 0).f2('uSrcRes', sw, sh);
@@ -119,8 +119,10 @@ export class Fluid {
     this.bind(0, T.V[0]); this.bind(1, T.E); this.bind(2, T.W);
     this.draw(T.V[1]); T.V.reverse();
   }
-  readVelocity() {
-    const gl = this.gl, o = this.T.V[0];
+  readVelocity() { return this.readTarget(this.T.V[0]); }
+  readSilicone() { return this.readTarget(this.T.S[0]); }
+  readTarget(o) {
+    const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, o.fb);
     const out = new Float32Array(o.w * o.h * 4);
     try { gl.readPixels(0, 0, o.w, o.h, gl.RGBA, gl.FLOAT, out); } catch (e) { return null; }
@@ -151,6 +153,22 @@ export class Fluid {
     // velocity advection
     p.advv.use().i1('uV', 0).f2('uVRes', T.vw, T.vh).f1('uDt', dt).f1('uKeep', Math.pow(s.velKeep, dt * 60));
     this.bind(0, T.V[0]); this.draw(T.V[1]); T.V.reverse();
+    // silicone, heat and cells (only ever started by the silicone tool / heat gun)
+    const c = s.cells || {};
+    const pts = (tl.silPts || []).slice(0, 16), arr = new Float32Array(64);
+    pts.forEach((q, j) => arr.set(q, j * 4));
+    const [wx, wy] = this.world();
+    p.sil.use().i1('uS', 0).i1('uV', 1).i1('uY', 2).i1('uE', 3)
+      .f2('uVRes', T.vw, T.vh).f2('uYRes', T.yw, T.yh).f2('uWorld', wx, wy).f1('uDt', dt)
+      .f1('uSeedSil', c.seedSil || 0).f1('uBrushSil', c.brushSil || 0).f1('uStepSeed', Math.random() * 512)
+      .f4('uTool', tl.x || 0, tl.y || 0, tl.r || 0.1, tl.strength || 0).f4('uTool2', tl.vx || 0, tl.vy || 0, tt, 0)
+      .v4('uSilPts[0]', arr).f1('uSilN', pts.length)
+      .f4('uCell', c.heatRate || 0, c.dropRate || 0, c.radius || 4, c.lace || 0).f2('uCell2', c.grid || 40, c.decay || 1);
+    this.bind(0, T.S[0]); this.bind(1, T.V[0]); this.bind(2, T.Y[0]); this.bind(3, T.E);
+    this.draw(T.S[1]); T.S.reverse();
+    p.celly.use().i1('uY', 0).i1('uS', 1).f2('uYRes', T.yw, T.yh).f1('uDt', dt)
+      .f1('uCellK', c.push || 0.6).f1('uReveal', c.reveal == null ? 0.7 : c.reveal).f3('uRevealOD', ...(c.revealOD || [0.05, 0.05, 0.05]));
+    this.bind(0, T.Y[0]); this.bind(1, T.S[0]); this.draw(T.Y[1]); T.Y.reverse();
     // paint sources / feedback / fade
     this.setIfs(p.dyefx.use(), U, view)
       .i1('uY', 0).i1('uE', 1).f2('uYRes', T.yw, T.yh).f1('uDt', dt)

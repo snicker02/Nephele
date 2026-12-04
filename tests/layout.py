@@ -35,12 +35,12 @@ with sync_playwright() as p:
                 check(info['tabbed'] and not info['land'], f'{name}/{theme}: tabbed portrait')
                 check(0.44 * H <= info['view']['height'] <= 0.54 * H, f"{name}/{theme}: docked view {info['view']['height']:.0f}px of {H}")
                 check(abs(info['tabbar']['top'] - info['view']['bottom']) < 2, f'{name}/{theme}: tab bar under the view')
-                check(info['visible'] == 1 and info['tabs'] == 7, f"{name}/{theme}: one section open of {info['tabs']} tabs")
+                check(info['visible'] == 1 and info['tabs'] == 8, f"{name}/{theme}: one section open of {info['tabs']} tabs")
             elif name == 'phone-land':
                 check(info['tabbed'] and info['land'], f'{name}: tabbed landscape')
                 check(abs(info['panel']['width'] - 300) < 2 and info['view']['left'] < 1, f"{name}: view left, 300px column right")
             else:
-                check(not info['tabbed'] and info['visible'] == 7, f'{name}/{theme}: desktop shows all sections')
+                check(not info['tabbed'] and info['visible'] == 8, f'{name}/{theme}: desktop shows all sections')
             check(info['docW'] <= W + 1, f"{name}/{theme}: no sideways page scroll ({info['docW']})")
             check(info['cw'] > 10, f'{name}/{theme}: canvas sized from its box')
             if name == 'phone':

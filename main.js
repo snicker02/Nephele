@@ -1,13 +1,13 @@
 // Nephele — IFS fluid painting. Brad Stefanov (snicker02), MIT.
-import { Fluid } from './engine/fluid.js?v=0.4.0';
-import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.4.0';
-import { PALETTES, buildLut, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.4.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=0.4.0';
-import { initTabs } from './ui/tabs.js?v=0.4.0';
-import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=0.4.0';
-import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.4.0';
+import { Fluid } from './engine/fluid.js?v=0.5.0';
+import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.5.0';
+import { PALETTES, buildLut, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.5.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=0.5.0';
+import { initTabs } from './ui/tabs.js?v=0.5.0';
+import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=0.5.0';
+import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.5.0';
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const KEY = 'nephele.settings.v1';
 const $ = (id) => document.getElementById(id);
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -26,6 +26,7 @@ const DEFAULTS = {
   ifsName: 'Twin vortex', ifs: null,
   pngScale: 2, recFmt: 'mp4', recFps: 30, mbps: 12,
   startClean: true,
+  silMode: 'drops', silAmount: 1, seedSil: 0, brushSil: 0, heat: 1, cellRate: 1, cellSize: 8, lace: 0.6, cellLife: 1.2, cellPush: 1, reveal: 0.7, revealColor: '#f2ede2',
   contrast2: 1.25, saturation: 1.12, black: 0, white: 1,
 };
 
@@ -132,9 +133,38 @@ function simToWorld(sp) {
 function toolState() {
   if (!stroke || stroke.type === 'move') return null;
   const T = fluid.T;
+  const t = {
+    type: stroke.type, x: stroke.sp[0] / T.yw, y: stroke.sp[1] / T.yh, r: P.toolSize,
+    strength: stroke.type === 'heat' ? P.heat : P.toolStrength,
+    vx: stroke.vx, vy: stroke.vy, od: rgb2od(hex2rgb(P.brushColor)), silPts: [],
+  };
+  if (stroke.type === 'silicone') t.silPts = siliconeDrops(stroke, t);
+  return t;
+}
+// silicone from the dropper (a few drops) or the spray bottle (fine mist), in uv with world radii
+function siliconeDrops(st, t) {
+  const now = performance.now(), R = Math.random, [wx, wy] = fluid.world(), pts = [];
+  const put = (dx, dy, r, a) => pts.push([t.x + dx / (2 * wx), t.y + dy / (2 * wy), r, a]);
+  if (P.silMode === 'mist') {
+    for (let i = 0; i < 12; i++) {
+      const a = R() * Math.PI * 2, d = P.toolSize * 0.55 * Math.sqrt(-2 * Math.log(1 - R() * 0.999));
+      put(Math.cos(a) * d, Math.sin(a) * d, P.toolSize * (0.02 + 0.03 * R()), P.silAmount * 0.5);
+    }
+  } else if (!st.lastDrop || now - st.lastDrop > 90) {
+    st.lastDrop = now;
+    const a = R() * Math.PI * 2, d = P.toolSize * 0.5 * Math.sqrt(R());
+    put(Math.cos(a) * d, Math.sin(a) * d, P.toolSize * (0.12 + 0.18 * R()), P.silAmount * 1.5);
+  }
+  return pts;
+}
+function cellParams() {
+  const T = fluid.T, k = Math.min(T.yw, T.yh) / 768;
+  const radius = Math.max(1.5, P.cellSize * k);
   return {
-    type: stroke.type, x: stroke.sp[0] / T.yw, y: stroke.sp[1] / T.yh, r: P.toolSize, strength: P.toolStrength,
-    vx: stroke.vx, vy: stroke.vy, od: rgb2od(hex2rgb(P.brushColor)),
+    seedSil: P.seedSil, brushSil: P.brushSil,
+    heatRate: 6 * P.cellRate, dropRate: 3 * P.cellRate,
+    radius, grid: Math.max(8, radius * 7.5), lace: P.lace, decay: 1 / Math.max(0.2, P.cellLife),
+    push: 1.0 * P.cellPush, reveal: P.reveal, revealOD: rgb2od(hex2rgb(P.revealColor)),
   };
 }
 function devPx(e) {
@@ -322,7 +352,7 @@ function setIfs(ifs, name) {
 }
 // scene keys reset to their defaults first, so every scene looks the same however you got there
 const SCENE_KEYS = ['speed', 'seed', 'seedPts', 'seedKeep', 'contrast', 'ifsForce', 'ifsSwirl', 'ifsSharp', 'wind', 'feedback',
-  'gnarl', 'gnarlScale', 'gnarlA', 'gnarlB', 'gnarlFlow', 'gnarlInner', 'gnarlOuter', 'gnarlLayout', 'gnarlC', 'gnarlAngle', 'gnarlPetals', 'gnarlOct', 'gnarlLac', 'gnarlWob', 'turb', 'turbScale', 'turbSpeed', 'curl', 'velKeep', 'paintKeep', 'bleed',
+  'seedSil', 'gnarl', 'gnarlScale', 'gnarlA', 'gnarlB', 'gnarlFlow', 'gnarlInner', 'gnarlOuter', 'gnarlLayout', 'gnarlC', 'gnarlAngle', 'gnarlPetals', 'gnarlOct', 'gnarlLac', 'gnarlWob', 'turb', 'turbScale', 'turbSpeed', 'curl', 'velKeep', 'paintKeep', 'bleed',
   'medium', 'ground', 'hide', 'glow', 'exposure', 'bump', 'gloss', 'light', 'grain', 'weave'];
 function runScene(name) {
   const sc = SCENES[name]; if (!sc) return;
@@ -430,6 +460,7 @@ function syncUI() {
   $('shape').value = P.shape; $('res').value = String(P.res);
   $('pngScale').value = String(P.pngScale); $('recFmt').value = P.recFmt; $('recFps').value = String(P.recFps);
   $('brushColor').value = P.brushColor; $('starColor').value = P.starColor;
+  $('silMode').value = P.silMode; $('revealColor').value = P.revealColor;
   $('ifsSel').value = IFS_PRESETS[P.ifsName] ? P.ifsName : '';
   setTool(P.tool);
   updateHint();
@@ -442,7 +473,7 @@ function updateHint() {
       : 'drag corners or inside · right-drag: rotate · wheel on the selected triangle: scale · then ▶ Start';
     return;
   }
-  const what = { paint: 'paint', push: 'push the fluid', swirl: 'stir a vortex', move: 'move the attractor' }[P.tool];
+  const what = { paint: 'paint', push: 'push the fluid', swirl: 'stir a vortex', move: 'move the attractor', silicone: 'drop silicone', heat: 'heat gun (cells bloom on silicone)' }[P.tool];
   $('hint').textContent = coarse ? `drag: ${what} · pinch: zoom · two fingers: pan · double-tap: fit`
     : `drag: ${what} · wheel: zoom · right-drag: pan · double-click: fit`;
 }
@@ -640,6 +671,11 @@ function buildUI() {
   $('bReset2').addEventListener('click', resetAll);
   $('bFit').addEventListener('click', fitView);
   $('bAutoLevels').addEventListener('click', autoLevels);
+  // cells
+  $('silMode').addEventListener('change', () => { P.silMode = $('silMode').value; persist(); });
+  $('revealColor').addEventListener('input', () => { P.revealColor = $('revealColor').value; persist(); });
+  $('bToolSil').addEventListener('click', () => { setTool('silicone'); updateHint(); });
+  $('bToolHeat').addEventListener('click', () => { setTool('heat'); updateHint(); });
   $('bGradeReset').addEventListener('click', () => { for (const k of ['contrast2', 'saturation', 'black', 'white']) P[k] = DEFAULTS[k]; syncUI(); persist(); });
   // export settings
   $('pngScale').addEventListener('change', () => { P.pngScale = +$('pngScale').value; persist(); });
@@ -706,7 +742,7 @@ function buildUI() {
     else if (k === 'x') spatter();
     else if (k === 'p') savePng();
     else if (k === 'f') fitView();
-    else if (!editing && k >= '1' && k <= '4') { setTool(['paint', 'push', 'swirl', 'move'][+k - 1]); updateHint(); }
+    else if (!editing && k >= '1' && k <= '6') { setTool(['paint', 'push', 'swirl', 'move', 'silicone', 'heat'][+k - 1]); updateHint(); }
   });
   window.__setPaused = setPaused;
 }
@@ -726,9 +762,10 @@ function frame(now) {
     hist.pack(lut, P.contrast);
     fluid.uploadEmitter(hist.A, hist.B);
     const U = uniforms(maps);
-    const s = Object.assign({}, P, { iters: P.iters | 0 });
+    const s = Object.assign({}, P, { iters: P.iters | 0, cells: cellParams() });
     const sub = dt > 0.022 ? 2 : 1;
-    for (let i = 0; i < sub; i++) fluid.step(dt / sub, s, U, v, toolState());
+    const tool = toolState();
+    for (let i = 0; i < sub; i++) fluid.step(dt / sub, s, U, v, i === 0 || !tool ? tool : Object.assign({}, tool, { silPts: [] }));
     if (stroke) { stroke.vx *= 0.8; stroke.vy *= 0.8; }
   }
   let cursor = null;
@@ -776,7 +813,7 @@ function boot() {
     try { localStorage.setItem('nephele.seen', '1'); } catch (e) { /* private */ }
     runScene('Orion glow');
   }
-  window.nephele = { get P() { return P; }, get view() { return view; }, editor, enterEdit, startFlame, newFlame, addTriangle, get editing() { return editing; }, fluid, get hist() { return hist; }, runScene, surprise, spatter, refit, SCENES, version: VERSION, setPaused: (v) => window.__setPaused(v) };
+  window.nephele = { get P() { return P; }, cellParams, siliconeDrops, get view() { return view; }, editor, enterEdit, startFlame, newFlame, addTriangle, get editing() { return editing; }, fluid, get hist() { return hist; }, runScene, surprise, spatter, refit, SCENES, version: VERSION, setPaused: (v) => window.__setPaused(v) };
   requestAnimationFrame((t) => { last = t; frame(t); });
 }
 boot();
