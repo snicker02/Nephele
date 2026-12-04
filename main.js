@@ -1,13 +1,13 @@
 // Nephele — IFS fluid painting. Brad Stefanov (snicker02), MIT.
-import { Fluid } from './engine/fluid.js?v=0.5.3';
-import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.5.3';
-import { PALETTES, MAXSTOPS, buildLut, exactLut, addStop, removeStop, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.5.3';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=0.5.3';
-import { initTabs } from './ui/tabs.js?v=0.5.3';
-import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=0.5.3';
-import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.5.3';
+import { Fluid } from './engine/fluid.js?v=0.5.4';
+import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.5.4';
+import { PALETTES, MAXSTOPS, buildLut, exactLut, addStop, removeStop, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.5.4';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=0.5.4';
+import { initTabs } from './ui/tabs.js?v=0.5.4';
+import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=0.5.4';
+import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.5.4';
 
-const VERSION = '0.5.3';
+const VERSION = '0.5.4';
 const KEY = 'nephele.settings.v1';
 const $ = (id) => document.getElementById(id);
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -776,10 +776,12 @@ function frame(now) {
     hist.pack(lut, P.contrast);
     fluid.uploadEmitter(hist.A, hist.B);
     const U = uniforms(maps);
-    // fractal paint off (an image on the board): no pour, no feedback, no silicone in the pour — forces still stir
+    // fractal paint off (an image on the board): no pour, no feedback, no silicone in the pour — forces still stir.
+    // No fade either: "Paint stays" exists so the endless pour doesn't pile up; with nothing pouring it would only
+    // eat the picture.
     const fp = !!P.fractalPaint;
     const cp = cellParams(); if (!fp) cp.seedSil = 0;
-    const s = Object.assign({}, P, { iters: P.iters | 0, cells: cp, seed: fp ? P.seed : 0, feedback: fp ? P.feedback : 0 });
+    const s = Object.assign({}, P, { iters: P.iters | 0, cells: cp, seed: fp ? P.seed : 0, feedback: fp ? P.feedback : 0, paintKeep: fp ? P.paintKeep : 1 });
     const sub = dt > 0.022 ? 2 : 1;
     const tool = toolState();
     for (let i = 0; i < sub; i++) fluid.step(dt / sub, s, U, v, i === 0 || !tool ? tool : Object.assign({}, tool, { silPts: [] }));
