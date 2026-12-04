@@ -7,7 +7,7 @@
 <title>Nephele — IFS fluid painting</title>
 <meta name="description" content="Nephele — liquid paint driven by iterated function systems: painted nebulas and flowing gnarls. The IFS pours the paint, pushes the fluid, and folds the painting back into itself.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="styles.css?v=0.5.4">
+<link rel="stylesheet" href="styles.css?v=0.6.0">
 <meta name="application-name" content="Nephele">
 <script src="snicker-ui.js?v=1.0.1"></script>
 <!-- GoatCounter analytics (privacy-friendly, no cookies) -->
@@ -91,7 +91,7 @@
       <p class="note">Turns off by itself when you lay an image on the board, so only the image shows while the IFS forces stir it — and nothing fades. Clear, Start and the scenes turn it back on.</p>
       <h3 class="sub2">Seed</h3>
       <div class="ctl"><label>Pour rate</label><input type="range" data-k="seed" min="0" max="5" step="0.01"><output></output></div>
-      <div class="ctl"><label>Points per frame (thousands)</label><input type="range" data-k="seedPts" min="5" max="150" step="1"><output></output></div>
+      <div class="ctl"><label>Points per frame (thousands, drawn at full resolution)</label><input type="range" data-k="seedPts" min="10" max="300" step="5"><output></output></div>
       <div class="ctl"><label>Persistence (flickery ↔ smooth)</label><input type="range" data-k="seedKeep" min="0" max="0.98" step="0.01"><output></output></div>
       <div class="ctl"><label>Core contrast</label><input type="range" data-k="contrast" min="0.4" max="4" step="0.05"><output></output></div>
       <h3 class="sub2">Force</h3>
@@ -191,6 +191,18 @@
       <div class="ctl"><label>Light angle</label><input type="range" data-k="light" min="0" max="360" step="1"><output></output></div>
       <div class="ctl"><label>Granulation</label><input type="range" data-k="grain" min="0" max="1" step="0.01"><output></output></div>
       <div class="ctl"><label>Canvas weave</label><input type="range" data-k="weave" min="0" max="1" step="0.01"><output></output></div>
+      <h3 class="sub2">Detail</h3>
+      <label class="chk"><input type="checkbox" data-k="thrOn"> <b>Pigment threads</b> — fine lines that ride the flow, finer than the paint grid</label>
+      <p class="note" id="thrNote"></p>
+      <div class="ctl"><label>Thread strength</label><input type="range" data-k="thrAmount" min="0" max="1" step="0.01"><output></output></div>
+      <div class="ctl"><label>Threads (thousands)</label><input type="range" data-k="thrCount" min="8" max="256" step="8"><output></output></div>
+      <div class="ctl"><label>Thread length (s)</label><input type="range" data-k="thrLife" min="0.5" max="10" step="0.1"><output></output></div>
+      <div class="row"><label>Thread colour</label>
+        <select data-k="thrMode"><option value="0">Deeper (the paint's own pigment)</option><option value="1">Lighter</option><option value="2">Palette</option><option value="3">One colour</option></select>
+        <input type="color" id="thrColor" value="#ffffff" title="Used by 'One colour'">
+      </div>
+      <div class="ctl"><label>Edge pooling (pigment gathers at edges)</label><input type="range" data-k="pool" min="0" max="1" step="0.01"><output></output></div>
+      <div class="ctl"><label>Edge width (paint px)</label><input type="range" data-k="poolWidth" min="0.75" max="4" step="0.05"><output></output></div>
       <h3 class="sub2">Grade</h3>
       <div class="ctl"><label>Contrast</label><input type="range" data-k="contrast2" min="0.5" max="3" step="0.01"><output></output></div>
       <div class="ctl"><label>Saturation</label><input type="range" data-k="saturation" min="0" max="2.5" step="0.01"><output></output></div>
@@ -226,6 +238,6 @@
 <div id="fatal" class="fatal" hidden></div>
 <script src="https://snicker02.github.io/shared/bridge.js"></script>
 <script src="https://snicker02.github.io/shared/gradients.js"></script>
-<script type="module" src="main.js?v=0.5.4"></script>
+<script type="module" src="main.js?v=0.6.0"></script>
 </body>
 </html>

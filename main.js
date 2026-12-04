@@ -1,31 +1,32 @@
 // Nephele — IFS fluid painting. Brad Stefanov (snicker02), MIT.
-import { Fluid } from './engine/fluid.js?v=0.5.4';
-import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.5.4';
-import { PALETTES, MAXSTOPS, buildLut, exactLut, addStop, removeStop, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.5.4';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=0.5.4';
-import { initTabs } from './ui/tabs.js?v=0.5.4';
-import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=0.5.4';
-import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.5.4';
+import { Fluid } from './engine/fluid.js?v=0.6.0';
+import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.6.0';
+import { PALETTES, MAXSTOPS, buildLut, exactLut, addStop, removeStop, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.6.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=0.6.0';
+import { initTabs } from './ui/tabs.js?v=0.6.0';
+import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=0.6.0';
+import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.6.0';
 
-const VERSION = '0.5.4';
+const VERSION = '0.6.0';
 const KEY = 'nephele.settings.v1';
 const $ = (id) => document.getElementById(id);
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
 const DEFAULTS = {
   res: 768, shape: '1:1', speed: 1, iters: 20,
-  seed: 1.2, seedPts: 40, seedKeep: 0.85, contrast: 1.2,
+  seed: 1.2, seedPts: 60, seedKeep: 0.85, contrast: 1.2,
   ifsForce: 0.5, ifsSwirl: 0.5, ifsSharp: 1.5, wind: 0.5, feedback: 0,
   gnarl: 0, gnarlScale: 3, gnarlA: 3, gnarlB: 3, gnarlFlow: 0.2,
   gnarlInner: 0, gnarlOuter: 0, gnarlLayout: 0, gnarlC: 1, gnarlAngle: 0, gnarlPetals: 5, gnarlOct: 1, gnarlLac: 2.2, gnarlWob: 0,
   turb: 0.35, turbScale: 1.5, turbSpeed: 0.25,
-  curl: 5, velKeep: 0.992, paintKeep: 0.9997, bleed: 0.15,
+  curl: 5, velKeep: 0.992, paintKeep: 0.9997, bleed: 0,
   medium: 0, ground: '#0b0c12', bg: '#08080b', hide: 1.6, glow: 1, exposure: 1, bump: 0.6, gloss: 0.35, light: 45, grain: 0.35, weave: 0.4,
   tool: 'paint', toolSize: 0.08, toolStrength: 0.6, brushColor: '#f4eee0', starColor: '#fff6e6', starN: 160,
   palName: 'Orion', palette: clone(PALETTES.Orion), paletteExact: null,
   ifsName: 'Twin vortex', ifs: null,
   pngScale: 2, recFmt: 'mp4', recFps: 30, mbps: 12,
   startClean: true, fractalPaint: true,
+  thrOn: true, thrCount: 64, thrAmount: 0.6, thrLife: 3, thrMode: 0, thrColor: '#ffffff', pool: 0.4, poolWidth: 1.5,
   silMode: 'drops', silAmount: 1, seedSil: 0, brushSil: 0, heat: 1, cellRate: 1, cellSize: 8, lace: 0.6, cellLife: 1.2, cellPush: 1, reveal: 0.7, revealColor: '#f2ede2', dropsPop: false, showSil: true, showHeat: true,
   contrast2: 1.25, saturation: 1.12, black: 0, white: 1,
 };
@@ -34,17 +35,17 @@ const DEFAULTS = {
 const DARK = { medium: 0, ground: '#0b0c12' };
 const SCENES = {
   'Orion glow': { ifs: 'Twin vortex', pal: 'Orion', set: { ...DARK, seed: 1.4, ifsForce: 0.6, ifsSwirl: 0.7, turb: 0.35, curl: 6, gnarl: 0, feedback: 0, wind: 0.5 } },
-  'Pillars in ink': { ifs: 'Barnsley fern', pal: 'Pillars', set: { medium: 1, ground: '#f1e9d6', hide: 1.4, seed: 0.9, ifsForce: 0.25, ifsSwirl: 0.2, turb: 0.3, curl: 4, gnarl: 0, feedback: 0, wind: 0.6, grain: 0.6 } },
+  'Pillars in ink': { ifs: 'Barnsley fern', pal: 'Pillars', set: { medium: 1, ground: '#f1e9d6', bleed: 0.15, hide: 1.4, seed: 0.9, ifsForce: 0.25, ifsSwirl: 0.2, turb: 0.3, curl: 4, gnarl: 0, feedback: 0, wind: 0.6, grain: 0.6 } },
   'Crab gnarls': { ifs: 'Gnarl knot', pal: 'Crab', set: { ...DARK, seed: 0.9, paintKeep: 0.9985, ifsForce: 0.2, gnarl: 0.6, gnarlScale: 2.6, gnarlA: 3, gnarlB: 2.4, turb: 0.1, curl: 5, feedback: 0, wind: 0.3 } },
   'Veil filaments': { ifs: 'Horseshoe veil', pal: 'Veil', set: { medium: 2, ground: '#05060b', glow: 1.2, seed: 1.1, ifsForce: 0.3, ifsSwirl: 0.4, wind: 1.0, curl: 4, turb: 0.2, gnarl: 0, feedback: 0 } },
   'Spiral galaxy': { ifs: 'Spiral arm', ifsOver: { sym: 2 }, pal: 'Helix', set: { ...DARK, seed: 1.3, ifsForce: 0.8, ifsSwirl: 1, turb: 0.2, curl: 6, gnarl: 0, feedback: 0, wind: 0.4 } },
   'Gnarl river': { ifs: 'Dragon', pal: 'Gnarl bark', set: { medium: 0, ground: '#140d08', seed: 0.7, paintKeep: 0.999, ifsForce: 0.1, gnarl: 1.2, gnarlScale: 4, gnarlA: 3, gnarlB: 3, gnarlFlow: 0.3, turb: 0.05, curl: 3, feedback: 0, wind: 0.2 } },
   'Crystal echo': { ifs: 'Crystal', pal: 'Ice', set: { medium: 2, ground: '#05070d', glow: 1, seed: 0.8, ifsForce: 0.2, ifsSwirl: 0.6, feedback: 1.2, turb: 0.15, curl: 5, gnarl: 0, wind: 0.3 } },
-  'Fern echo': { ifs: 'Barnsley fern', pal: 'Absinthe', set: { medium: 1, ground: '#f6f2e8', hide: 1.6, seed: 0.5, ifsForce: 0.1, feedback: 1.6, turb: 0.08, curl: 3, gnarl: 0, wind: 0.4 } },
+  'Fern echo': { ifs: 'Barnsley fern', pal: 'Absinthe', set: { medium: 1, ground: '#f6f2e8', bleed: 0.15, hide: 1.6, seed: 0.5, ifsForce: 0.1, feedback: 1.6, turb: 0.08, curl: 3, gnarl: 0, wind: 0.4 } },
   'Bubble nebula': { ifs: 'Bubble cloud', pal: 'Fire opal', set: { ...DARK, seed: 1.4, ifsForce: 0.5, ifsSwirl: -0.5, turb: 0.4, curl: 8, gnarl: 0, feedback: 0, wind: 0.6 } },
   'Gnarl rosette': { ifs: 'Crystal', pal: 'Fire opal', set: { ...DARK, seed: 0.9, paintKeep: 0.9988, ifsForce: 0.15, gnarl: 1.1, gnarlLayout: 1, gnarlPetals: 6, gnarlInner: 2, gnarlScale: 1.1, gnarlA: 2, gnarlB: 3, turb: 0.05, curl: 4, wind: 0.2 } },
   'Woven bark': { ifs: 'Maple', pal: 'Gnarl bark', set: { medium: 0, ground: '#120c08', seed: 0.7, paintKeep: 0.999, ifsForce: 0.1, gnarl: 1.0, gnarlLayout: 3, gnarlInner: 5, gnarlOuter: 3, gnarlScale: 3, gnarlOct: 2, gnarlLac: 2.4, turb: 0.05, curl: 3, wind: 0.2 } },
-  'Sumi gnarl': { ifs: 'Maple', pal: 'Sumi', set: { medium: 1, ground: '#efe8da', hide: 2.2, seed: 0.8, ifsForce: 0.2, gnarl: 0.6, gnarlScale: 5, turb: 0.1, curl: 2, feedback: 0.2, wind: 0.3, grain: 0.8 } },
+  'Sumi gnarl': { ifs: 'Maple', pal: 'Sumi', set: { medium: 1, ground: '#efe8da', bleed: 0.15, hide: 2.2, seed: 0.8, ifsForce: 0.2, gnarl: 0.6, gnarlScale: 5, turb: 0.1, curl: 2, feedback: 0.2, wind: 0.3, grain: 0.8 } },
 };
 
 // ── state ──
@@ -87,12 +88,16 @@ function dims() {
 function aspect() { const T = fluid.T; return T.yw / T.yh; }
 function allocate(keep) {
   const [w, h] = dims();
-  const T = fluid.setup(w, h, keep);
-  hist = new Hist(T.vw, T.vh);
+  // the CPU histogram is coarse (orbit wind, the pour's reference density); the pour itself is drawn on the GPU at
+  // full paint resolution (falls back to this histogram where the GPU can't blend into float targets)
+  const vw = Math.round(w / 2), vh = Math.round(h / 2), kc = Math.min(1, 320 / Math.max(vw, vh));
+  const cw = Math.max(16, Math.round(vw * kc)), ch = Math.max(16, Math.round(vh * kc));
+  const T = fluid.setup(w, h, keep, cw, ch);
+  hist = new Hist(T.cw, T.ch);
   if (!P.ifs.fitted) refit();
   fitView();
 }
-function refit() { fit(P.ifs, fluid ? aspect() : 1); P.ifs.fitted = true; hist && hist.clear(); persist(); }
+function refit() { fit(P.ifs, fluid ? aspect() : 1); P.ifs.fitted = true; if (hist) clearPour(); persist(); }
 function ifsView() { const f = P.ifs; return { c: f.c, o: f.o, zoom: f.zoom * (f.zoomMul || 1), sym: f.sym, mirror: f.mirror, colorSpeed: f.colorSpeed }; }
 
 function sizeCanvas() {
@@ -115,6 +120,7 @@ function look(cursor) {
     ground: hex2rgb(P.ground), bg: hex2rgb(P.bg), cursor,
     contrast: P.contrast2, saturation: P.saturation, black: P.black, white: P.white,
     showSil: P.showSil ? 1 : 0, showHeat: P.showHeat ? 1 : 0,
+    threads: !!P.thrOn, pool: P.pool, poolWidth: P.poolWidth,
   };
 }
 
@@ -271,6 +277,7 @@ function gnarlPreview() {
 
 // ── actions ──
 function clearBoard() { fluid.clearAll(); hist.clear(); }
+function clearPour() { hist.clear(); fluid.clearPour(); }
 
 // ── flame editor: build with triangles, then Start ──
 function setEditing(on) {
@@ -294,7 +301,7 @@ function setEditing(on) {
 function enterEdit() { if (!editing) setEditing(true); }
 function startFlame() {
   setEditing(false);
-  if (P.startClean) { clearBoard(); P.fractalPaint = true; syncUI(); } else hist.clear();
+  if (P.startClean) { clearBoard(); P.fractalPaint = true; syncUI(); } else clearPour();
   simT = 0;
   window.__setPaused(false);
   persist();
@@ -343,12 +350,13 @@ function setTool(t) {
 }
 // the palette as a LUT: the exact gradient picked from Iris while it is untouched, else the stops (sRGB)
 let palVer = 0;
+function updateLut() { lut = makeLut(); if (fluid) fluid.setLut(lut); }
 function makeLut(n = 256) { return P.paletteExact && P.paletteExact.length > 1 ? exactLut(P.paletteExact, n) : buildLut(P.palette, n); }
 function setPalette(stops, name, exact) {
   P.palette = clone(stops); P.palName = name || 'Custom';
   P.paletteExact = exact || null;
   palVer++;
-  lut = makeLut();
+  updateLut();
   renderPalette(); renderMaps(); persist();
 }
 function setIfs(ifs, name) {
@@ -396,7 +404,7 @@ async function paintFromFile(file) {
   fluid.paintImage(bmp, 1, 1.4);
   if (bmp.close) bmp.close();
   // only the image: the fractal stops pouring / folding paint in (its forces still stir the image)
-  if (P.fractalPaint) { P.fractalPaint = false; hist.clear(); syncUI(); persist(); }
+  if (P.fractalPaint) { P.fractalPaint = false; clearPour(); syncUI(); persist(); }
   toast('Image laid as wet paint — fractal paint is off (Layers), the IFS only stirs it', 4200);
 }
 function boardCanvas(scale) {
@@ -468,7 +476,7 @@ function syncUI() {
   $('shape').value = P.shape; $('res').value = String(P.res);
   $('pngScale').value = String(P.pngScale); $('recFmt').value = P.recFmt; $('recFps').value = String(P.recFps);
   $('brushColor').value = P.brushColor; $('starColor').value = P.starColor;
-  $('silMode').value = P.silMode; $('revealColor').value = P.revealColor;
+  $('silMode').value = P.silMode; $('revealColor').value = P.revealColor; $('thrColor').value = P.thrColor;
   $('ifsSel').value = IFS_PRESETS[P.ifsName] ? P.ifsName : '';
   setTool(P.tool);
   updateHint();
@@ -495,7 +503,7 @@ function renderPalette() {
   P.palette.forEach((s, i) => {
     const inp = document.createElement('input'); inp.type = 'color'; inp.value = s.c; inp.title = 'Stop ' + (i + 1);
     inp.title = 'Stop ' + (i + 1) + ' at ' + Math.round(s.t * 100) + '%';
-    inp.addEventListener('input', () => { P.palette[i].c = inp.value; P.palName = 'Custom'; P.paletteExact = null; palVer++; $('palSel').value = 'Custom'; lut = makeLut(); renderPaletteStrip(); renderMapSwatches(); persist(); });
+    inp.addEventListener('input', () => { P.palette[i].c = inp.value; P.palName = 'Custom'; P.paletteExact = null; palVer++; $('palSel').value = 'Custom'; updateLut(); renderPaletteStrip(); renderMapSwatches(); persist(); });
     box.append(inp);
   });
   const add = document.createElement('button'); add.type = 'button'; add.textContent = '＋'; add.title = 'Add a stop';
@@ -677,7 +685,7 @@ function buildUI() {
   const resetAll = () => {
     P = clone(DEFAULTS);
     P.ifs = Object.assign(makeIfs(P.ifsName), { zoomMul: 1, fitted: false });
-    lut = makeLut();
+    updateLut();
     allocate(false); renderPalette(); renderMaps(); syncUI(); persist();
     runScene('Orion glow');
   };
@@ -687,6 +695,8 @@ function buildUI() {
   $('bAutoLevels').addEventListener('click', autoLevels);
   // cells
   $('silMode').addEventListener('change', () => { P.silMode = $('silMode').value; persist(); });
+  $('thrColor').addEventListener('input', () => { P.thrColor = $('thrColor').value; persist(); });
+  if (!fluid.threadsOk) { $('thrNote').textContent = 'Pigment threads need vertex texture fetch, which this GPU lacks.'; }
   $('revealColor').addEventListener('input', () => { P.revealColor = $('revealColor').value; persist(); });
   $('bToolSil').addEventListener('click', () => { setTool('silicone'); updateHint(); });
   $('bToolHeat').addEventListener('click', () => { setTool('heat'); updateHint(); });
@@ -712,7 +722,7 @@ function buildUI() {
       const s = JSON.parse(await f.text());
       if (!s || s.app !== 'Nephele') throw new Error('x');
       for (const k of Object.keys(DEFAULTS)) if (k in s) P[k] = s[k];
-      lut = makeLut();
+      updateLut();
       P.ifs.fitted = true;
       allocate(false); renderPalette(); renderMaps(); syncUI(); persist();
       toast('Settings loaded');
@@ -762,7 +772,7 @@ function buildUI() {
 }
 
 // ── loop ──
-let last = performance.now(), fpsN = 0, fpsT = 0, fps = 0, editSig = '';
+let last = performance.now(), fpsN = 0, fpsT = 0, fps = 0, editSig = '', ptsBuf = null;
 function frame(now) {
   requestAnimationFrame(frame);
   sizeCanvas();
@@ -772,16 +782,29 @@ function frame(now) {
     simT += dt;
     const maps = animate(P.ifs, simT);
     const v = ifsView();
-    hist.run(maps, v, Math.round(P.seedPts * 1000), P.seedKeep);
-    hist.pack(lut, P.contrast);
-    fluid.uploadEmitter(hist.A, hist.B);
+    const npts = Math.round(P.seedPts * 1000);
+    if (fluid.gpuPour) {
+      if (!ptsBuf || ptsBuf.length < npts * 3) ptsBuf = new Float32Array(npts * 3);
+      const n = hist.run(maps, v, npts, P.seedKeep, null, ptsBuf);
+      hist.pack(lut, P.contrast);
+      // reference density per paint pixel: the densest coarse bin spread over its pixels (0.8: the same amount of
+      // paint as the old coarse pour, measured)
+      const T = fluid.T, cell = (T.yw * T.yh) / (T.cw * T.ch);
+      fluid.pour(ptsBuf, n, P.seedKeep, 0.8 * hist.maxC / cell, P.contrast);
+    } else {
+      hist.run(maps, v, npts, P.seedKeep);
+      hist.pack(lut, P.contrast);
+      fluid.uploadEmitter(hist.A);
+    }
+    fluid.uploadWind(hist.B);
     const U = uniforms(maps);
     // fractal paint off (an image on the board): no pour, no feedback, no silicone in the pour — forces still stir.
     // No fade either: "Paint stays" exists so the endless pour doesn't pile up; with nothing pouring it would only
     // eat the picture.
     const fp = !!P.fractalPaint;
     const cp = cellParams(); if (!fp) cp.seedSil = 0;
-    const s = Object.assign({}, P, { iters: P.iters | 0, cells: cp, seed: fp ? P.seed : 0, feedback: fp ? P.feedback : 0, paintKeep: fp ? P.paintKeep : 1 });
+    const s = Object.assign({}, P, { iters: P.iters | 0, cells: cp, seed: fp ? P.seed : 0, feedback: fp ? P.feedback : 0, paintKeep: fp ? P.paintKeep : 1,
+      threads: { on: P.thrOn, count: P.thrCount * 1024, amount: P.thrAmount, life: P.thrLife, mode: +P.thrMode, color: hex2rgb(P.thrColor), hide: P.hide } });
     const sub = dt > 0.022 ? 2 : 1;
     const tool = toolState();
     for (let i = 0; i < sub; i++) fluid.step(dt / sub, s, U, v, i === 0 || !tool ? tool : Object.assign({}, tool, { silPts: [] }));
@@ -799,7 +822,7 @@ function frame(now) {
   }
   if (rec && rec.active) { rec.onFrame(); $('rectime').textContent = Math.floor(rec.elapsed() / 60) + ':' + String(Math.floor(rec.elapsed() % 60)).padStart(2, '0'); }
   fpsN++; fpsT += dtReal;
-  if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; const T = fluid.T; $('stat').textContent = `${fps.toFixed(0)} fps · ${T.yw}×${T.yh} · ${fluid.fname}`; }
+  if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; const T = fluid.T; $('stat').textContent = `${fps.toFixed(0)} fps · ${T.yw}×${T.yh} · ${fluid.fname}${fluid.gpuPour ? '' : ' · coarse pour'}`; }
 }
 
 // ── boot ──
@@ -808,7 +831,7 @@ function boot() {
   gl = canvas.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: false, premultipliedAlpha: false });
   if (!gl) { fatal('WebGL is not available in this browser.'); return; }
   try { fluid = new Fluid(gl); } catch (e) { fatal(e.message); return; }
-  lut = makeLut();
+  updateLut();
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fatal('The graphics context was lost — reload the page to continue.'); });
   editor = new FlameEditor({
     canvas, P: () => P, view: () => view, board: () => fluid.T, ifsView, lut: () => lut,

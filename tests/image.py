@@ -23,7 +23,9 @@ with sync_playwright() as p:
     pg.evaluate("window.nephele.runScene('Orion glow')"); pg.wait_for_timeout(3000)
     total = "(() => { const Y = window.nephele.fluid.readPaint(); let a = 0; for (let i = 3; i < Y.length; i += 4) a += Y[i]; return a; })()"
     pg.evaluate("window.nephele.fluid.clearAll(); window.nephele.P.paintKeep = 0.99")   # a strong fade, as a scene or the slider can set
-    pg.set_input_files('#imgFile', path); pg.wait_for_timeout(600)
+    pg.set_input_files('#imgFile', path)
+    try: pg.wait_for_function('window.nephele.P.fractalPaint === false', timeout=8000)   # the image decodes asynchronously
+    except Exception: pass
     check(pg.evaluate('window.nephele.P.fractalPaint') is False, 'laying an image switches Fractal paint off')
     check(pg.evaluate("document.querySelector('[data-k=fractalPaint]').checked") is False, 'the Layers checkbox shows it')
     pg.evaluate("window.nephele.setPaused(true)"); a0 = pg.evaluate(total)
