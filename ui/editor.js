@@ -8,7 +8,7 @@
 // Dragging works like Campfire: O moves the origin while X and Y stay put; X or Y moves that corner; inside the
 // triangle moves, rotates or scales it (Move / Rotate / Scale), the right mouse button always rotates about O, and
 // the wheel over the selected triangle scales it about O.
-import { mapMatrix, fromMatrix, Hist } from '../engine/ifs.js?v=0.5.1';
+import { mapMatrix, fromMatrix, Hist } from '../engine/ifs.js?v=0.5.2';
 
 export const TRI_COLORS = ['#ff9b4a', '#5ad0ff', '#9dff6a', '#ff6ad5', '#ffe15a', '#a98bff', '#5affc8', '#ff6a6a'];
 

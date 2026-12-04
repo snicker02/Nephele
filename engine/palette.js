@@ -34,20 +34,76 @@ export const PALETTES = {
   'Ice': S('#0b1a33', '#3d6fb0', '#9fd3ff', '#ffffff'),
 };
 
-// 256-entry sRGB LUT (0..1 triplets) from stops; interpolated in linear light
+export const MAXSTOPS = 32;
+
+// 256-entry sRGB LUT (0..1 triplets) from stops, interpolated in sRGB — the same way Iris, its stop fitter
+// (SnickerGradients.stops) and canvas gradients interpolate, so stops picked up from Iris look as they do there.
 export function buildLut(stops, n = 256) {
   const st = (stops && stops.length ? stops : PALETTES.Orion).slice().sort((a, b) => a.t - b.t);
+  const cs = st.map(s => hex2rgb(s.c));
   const out = new Array(n);
+  let j = 0;
   for (let i = 0; i < n; i++) {
-    const t = i / (n - 1);
-    let j = 0;
-    while (j < st.length - 1 && st[j + 1].t < t) j++;
-    const a = st[j], b = st[Math.min(j + 1, st.length - 1)];
-    const f = b.t > a.t ? Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t))) : 0;
-    const ca = hex2rgb(a.c).map(srgb2lin), cb = hex2rgb(b.c).map(srgb2lin);
-    out[i] = [0, 1, 2].map(k => lin2srgb(ca[k] + (cb[k] - ca[k]) * f));
+    const t = n > 1 ? i / (n - 1) : 0;
+    while (j < st.length - 2 && st[j + 1].t < t) j++;
+    const k = Math.min(j + 1, st.length - 1);
+    const a = st[j], b = st[k];
+    const f = b.t > a.t ? Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t))) : (t >= b.t ? 1 : 0);
+    out[i] = [0, 1, 2].map(c => cs[j][c] + (cs[k][c] - cs[j][c]) * f);
   }
   return out;
+}
+
+// an exact 256-colour gradient (hex strings, e.g. Iris's baked lut) resampled to n entries
+export function exactLut(hex, n = 256) {
+  const src = hex.map(hex2rgb), m = src.length, out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (n > 1 ? i / (n - 1) : 0) * (m - 1), k = Math.min(m - 2, Math.floor(x)), f = x - k;
+    out[i] = [0, 1, 2].map(c => src[k][c] + (src[k + 1][c] - src[k][c]) * f);
+  }
+  return out;
+}
+
+// largest per-channel difference between two LUTs (0..1)
+function lutErr(A, B) {
+  let e = 0;
+  for (let i = 0; i < A.length; i++) for (let c = 0; c < 3; c++) e = Math.max(e, Math.abs(A[i][c] - B[i][c]));
+  return e;
+}
+
+// one more stop: placed where the stops miss the target gradient most; if they already match it, split the
+// widest gap. Either way the gradient you see doesn't change.
+export function addStop(stops, target) {
+  if (stops.length >= MAXSTOPS) return stops;
+  const st = stops.slice().sort((a, b) => a.t - b.t), L = buildLut(st), T = target || L;
+  let worst = -1, wi = -1;
+  for (let i = 1; i < 255; i++) {
+    const t = i / 255;
+    if (st.some(s => Math.abs(s.t - t) < 0.5 / 255)) continue;
+    const e = Math.max(...[0, 1, 2].map(c => Math.abs(L[i][c] - T[i][c])));
+    if (e > worst) { worst = e; wi = i; }
+  }
+  let t;
+  if (worst > 1.5 / 255) t = wi / 255;
+  else {
+    let g = -1;
+    for (let i = 0; i < st.length - 1; i++) if (st[i + 1].t - st[i].t > g) { g = st[i + 1].t - st[i].t; t = (st[i].t + st[i + 1].t) / 2; }
+  }
+  const k = T[Math.round(t * 255)];
+  return st.concat([{ t, c: rgb2hex(k[0], k[1], k[2]) }]).sort((a, b) => a.t - b.t);
+}
+
+// one stop fewer: drop the inner stop whose loss changes the gradient least (positions of the others kept)
+export function removeStop(stops) {
+  const st = stops.slice().sort((a, b) => a.t - b.t);
+  if (st.length <= 2) return st;
+  const L = buildLut(st);
+  let best = 1, bi = 1;
+  for (let i = 1; i < st.length - 1; i++) {
+    const e = lutErr(buildLut(st.slice(0, i).concat(st.slice(i + 1))), L);
+    if (e < best) { best = e; bi = i; }
+  }
+  return st.slice(0, bi).concat(st.slice(bi + 1));
 }
 
 export function randomPalette(rand = Math.random) {

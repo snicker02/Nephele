@@ -1,13 +1,13 @@
 // Nephele — IFS fluid painting. Brad Stefanov (snicker02), MIT.
-import { Fluid } from './engine/fluid.js?v=0.5.1';
-import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.5.1';
-import { PALETTES, buildLut, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.5.1';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=0.5.1';
-import { initTabs } from './ui/tabs.js?v=0.5.1';
-import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=0.5.1';
-import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.5.1';
+import { Fluid } from './engine/fluid.js?v=0.5.2';
+import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.5.2';
+import { PALETTES, MAXSTOPS, buildLut, exactLut, addStop, removeStop, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.5.2';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=0.5.2';
+import { initTabs } from './ui/tabs.js?v=0.5.2';
+import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=0.5.2';
+import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.5.2';
 
-const VERSION = '0.5.1';
+const VERSION = '0.5.2';
 const KEY = 'nephele.settings.v1';
 const $ = (id) => document.getElementById(id);
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -22,7 +22,7 @@ const DEFAULTS = {
   curl: 5, velKeep: 0.992, paintKeep: 0.9997, bleed: 0.15,
   medium: 0, ground: '#0b0c12', bg: '#08080b', hide: 1.6, glow: 1, exposure: 1, bump: 0.6, gloss: 0.35, light: 45, grain: 0.35, weave: 0.4,
   tool: 'paint', toolSize: 0.08, toolStrength: 0.6, brushColor: '#f4eee0', starColor: '#fff6e6', starN: 160,
-  palName: 'Orion', palette: clone(PALETTES.Orion),
+  palName: 'Orion', palette: clone(PALETTES.Orion), paletteExact: null,
   ifsName: 'Twin vortex', ifs: null,
   pngScale: 2, recFmt: 'mp4', recFps: 30, mbps: 12,
   startClean: true,
@@ -341,9 +341,14 @@ function setTool(t) {
   for (const b of document.querySelectorAll('#tools button')) b.classList.toggle('on', b.dataset.tool === t);
   persist();
 }
-function setPalette(stops, name) {
+// the palette as a LUT: the exact gradient picked from Iris while it is untouched, else the stops (sRGB)
+let palVer = 0;
+function makeLut(n = 256) { return P.paletteExact && P.paletteExact.length > 1 ? exactLut(P.paletteExact, n) : buildLut(P.palette, n); }
+function setPalette(stops, name, exact) {
   P.palette = clone(stops); P.palName = name || 'Custom';
-  lut = buildLut(P.palette);
+  P.paletteExact = exact || null;
+  palVer++;
+  lut = makeLut();
   renderPalette(); renderMaps(); persist();
 }
 function setIfs(ifs, name) {
@@ -481,34 +486,35 @@ function updateHint() {
 
 function renderPalette() {
   const c = $('palStrip'), g = c.getContext('2d');
-  const L = buildLut(P.palette, c.width);
+  const L = makeLut(c.width);
   for (let x = 0; x < c.width; x++) { const k = L[x]; g.fillStyle = rgb2hex(k[0], k[1], k[2]); g.fillRect(x, 0, 1, c.height); }
   const box = $('stops'); box.innerHTML = '';
+  box.classList.toggle('many', P.palette.length > 10);
   P.palette.forEach((s, i) => {
     const inp = document.createElement('input'); inp.type = 'color'; inp.value = s.c; inp.title = 'Stop ' + (i + 1);
-    inp.addEventListener('input', () => { P.palette[i].c = inp.value; P.palName = 'Custom'; $('palSel').value = 'Custom'; lut = buildLut(P.palette); renderPaletteStrip(); renderMapSwatches(); persist(); });
+    inp.title = 'Stop ' + (i + 1) + ' at ' + Math.round(s.t * 100) + '%';
+    inp.addEventListener('input', () => { P.palette[i].c = inp.value; P.palName = 'Custom'; P.paletteExact = null; palVer++; $('palSel').value = 'Custom'; lut = makeLut(); renderPaletteStrip(); renderMapSwatches(); persist(); });
     box.append(inp);
   });
   const add = document.createElement('button'); add.type = 'button'; add.textContent = '＋'; add.title = 'Add a stop';
+  add.disabled = P.palette.length >= MAXSTOPS;
   add.addEventListener('click', () => {
-    if (P.palette.length >= 8) return;
-    const n = P.palette.length + 1;
-    const L2 = buildLut(P.palette);
-    P.palette = Array.from({ length: n }, (_, i) => { const k = L2[Math.round(i / (n - 1) * 255)]; return { t: i / (n - 1), c: rgb2hex(k[0], k[1], k[2]) }; });
-    setPalette(P.palette, 'Custom'); $('palSel').value = 'Custom';
+    if (P.palette.length >= MAXSTOPS) return;
+    // a new stop where the stops miss the gradient most (exact Iris gradient if there is one): nothing visible changes
+    setPalette(addStop(P.palette, P.paletteExact ? makeLut() : null), P.palName, P.paletteExact); $('palSel').value = PALETTES[P.palName] ? P.palName : 'Custom';
   });
   const rem = document.createElement('button'); rem.type = 'button'; rem.textContent = '−'; rem.title = 'Remove a stop';
+  rem.disabled = P.palette.length <= 2;
   rem.addEventListener('click', () => {
     if (P.palette.length <= 2) return;
-    P.palette.pop(); P.palette.forEach((s, i) => { s.t = i / (P.palette.length - 1); });
-    setPalette(P.palette, 'Custom'); $('palSel').value = 'Custom';
+    setPalette(removeStop(P.palette), 'Custom'); $('palSel').value = 'Custom';   // drops the stop that matters least
   });
   box.append(add, rem);
   $('palSel').value = PALETTES[P.palName] ? P.palName : 'Custom';
 }
 function renderPaletteStrip() {
   const c = $('palStrip'), g = c.getContext('2d');
-  const L = buildLut(P.palette, c.width);
+  const L = makeLut(c.width);
   for (let x = 0; x < c.width; x++) { const k = L[x]; g.fillStyle = rgb2hex(k[0], k[1], k[2]); g.fillRect(x, 0, 1, c.height); }
 }
 function lutHex(t) { const k = lut[Math.max(0, Math.min(255, Math.round(t * 255)))]; return rgb2hex(k[0], k[1], k[2]); }
@@ -622,8 +628,11 @@ function buildUI() {
     const [pick, rnd] = window.SnickerGradients.buttons({
       title: 'Palette from a gradient',
       onPick: (rec0) => {
-        const st = window.SnickerGradients.stops(rec0, 8).map(s => ({ t: s.t, c: s.c }));
-        setPalette(st, 'Custom');
+        // every colour: Iris's exact 256-colour gradient drives the painting; up to 32 editable stops reproduce it
+        const G = window.SnickerGradients;
+        const st = G.stops(rec0, MAXSTOPS).map(s => ({ t: s.t, c: s.c }));
+        const exact = G.rgb(rec0, 256).map(k => rgb2hex(k[0] / 255, k[1] / 255, k[2] / 255));
+        setPalette(st, 'Custom', exact);
         toast('Palette from “' + (rec0.name || 'gradient') + '”');
       },
     });
@@ -664,7 +673,7 @@ function buildUI() {
   const resetAll = () => {
     P = clone(DEFAULTS);
     P.ifs = Object.assign(makeIfs(P.ifsName), { zoomMul: 1, fitted: false });
-    lut = buildLut(P.palette);
+    lut = makeLut();
     allocate(false); renderPalette(); renderMaps(); syncUI(); persist();
     runScene('Orion glow');
   };
@@ -699,7 +708,7 @@ function buildUI() {
       const s = JSON.parse(await f.text());
       if (!s || s.app !== 'Nephele') throw new Error('x');
       for (const k of Object.keys(DEFAULTS)) if (k in s) P[k] = s[k];
-      lut = buildLut(P.palette);
+      lut = makeLut();
       P.ifs.fitted = true;
       allocate(false); renderPalette(); renderMaps(); syncUI(); persist();
       toast('Settings loaded');
@@ -775,7 +784,7 @@ function frame(now) {
   fluid.render(null, canvas.width, canvas.height, view, look(editing ? null : cursor), false);
   if (editing) {
     if (ov.width !== canvas.width || ov.height !== canvas.height) { ov.width = canvas.width; ov.height = canvas.height; }
-    const sig = JSON.stringify([P.ifs.maps, P.ifs.sym, P.ifs.mirror, P.ifs.c, P.ifs.o, P.ifs.zoom, P.ifs.zoomMul, P.ifs.colorSpeed, P.palette]);
+    const sig = JSON.stringify([P.ifs.maps, P.ifs.sym, P.ifs.mirror, P.ifs.c, P.ifs.o, P.ifs.zoom, P.ifs.zoomMul, P.ifs.colorSpeed, P.palette, palVer]);
     if (sig !== editSig) { editSig = sig; editor.invalidate(); }
     editor.draw(ov.getContext('2d'));
   }
@@ -790,7 +799,7 @@ function boot() {
   gl = canvas.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: false, premultipliedAlpha: false });
   if (!gl) { fatal('WebGL is not available in this browser.'); return; }
   try { fluid = new Fluid(gl); } catch (e) { fatal(e.message); return; }
-  lut = buildLut(P.palette);
+  lut = makeLut();
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fatal('The graphics context was lost — reload the page to continue.'); });
   editor = new FlameEditor({
     canvas, P: () => P, view: () => view, board: () => fluid.T, ifsView, lut: () => lut,

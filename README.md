@@ -61,7 +61,10 @@ Cells open **only where the heat gun meets silicone**. There is no automatic cel
 
 ## Paint and look
 
-- **Palette:** a gradient that the IFS colour walk runs along. Choose a built-in palette, edit the stops, pick from the shared **Iris** gradient library, or roll a random one.
+- **Palette:** a gradient that the IFS colour walk runs along. Choose a built-in palette, edit up to 32 stops, pick from the shared **Iris** gradient library, or roll a random one.
+  - A gradient picked from Iris is used **exactly**: all 256 of its colours drive the painting, and up to 32 editable stops reproduce it. Editing a stop switches to the stops.
+  - Stops blend in sRGB, the same as Iris and canvas gradients.
+  - **＋** adds a stop where it's needed without changing the gradient; **−** removes the stop that matters least.
 - **Mediums:**
   - **Acrylic** (opaque) on any ground.
   - **Ink** (a transparent glaze that multiplies the ground).
@@ -99,7 +102,7 @@ No build step and no dependencies. Plain ES modules on WebGL1. Float or half-flo
 index.html  main.js  styles.css  snicker-ui.js
 engine/  gl.js  fluid.js  shaders.js  ifs.js  gnarl.js  palette.js  recorder.js
 ui/      tabs.js  editor.js
-tests/   glsl.mjs (glslangValidator)  ifs.mjs (maths)  layout.py / editor.py / gnarl.py / cells.py / shot.py (headless Chrome)
+tests/   glsl.mjs (glslangValidator)  ifs.mjs (maths)  palette.mjs (stops, Iris round trip)  layout.py / editor.py / gnarl.py / cells.py / shot.py (headless Chrome)
 ```
 
 ```
@@ -109,6 +112,7 @@ python3 -m http.server 8765 &  python3 tests/layout.py /tmp
 
 ## Changelog
 
+- **0.5.2** — palette: up to 32 colour stops (was 8). Iris gradients are used exactly, with no colours lost, and stops blend in sRGB like Iris. Smarter ＋ / −.
 - **0.5.1** — cells only under the heat gun. Drops no longer pop cells by themselves (optional checkbox), heat is no longer carried by the flow, and cells need real heat. Silicone is now visible (glassy beads, faint sheen), and the heat glows in the view.
 - **0.5.0** — 💧 silicone (drops / mist, or in the pour / brush) and the 🔥 heat gun. Cells open only where you use them, with no automatic cells. They have flat-floored openings, crisp rims and lacing, and the lower paint colour shows through. New Cells tab.
 - **0.4.0** — gnarl field: 7 inner waves, 4 outer waves, 4 layouts (straight, polar rosette, mirrored, woven), inner amount, angle, octaves, wobble, streamline preview, 🎲 Random gnarl. The defaults reproduce the 0.3 field exactly. New scenes: Gnarl rosette, Woven bark.
