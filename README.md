@@ -39,6 +39,24 @@ Press **△ Flame** (or **△ Build flame** / **✦ From scratch** in the IFS ta
 - Drag empty space to pan; pinch or wheel to zoom.
 - Keys: **E** or **Enter** to Start. **Clean board when I press Start** is on by default.
 
+## Open a JWildfire / Campfire flame
+
+**🔥 Open flame…** (IFS tab) opens a `.flame` file. You can also drop one on the page, or send one from Campfire with **⇄ Shelf** → *Send current flame to* → Nephele.
+
+- **The paint is exact.** It comes from Campfire's own chaos game: the same code and the same 1000+ JWildfire variations, plus final transforms, xaos, post symmetries, layers, 3D camera and DOF. It runs in a worker, so the painting stays smooth.
+- **Framing.** Points land where Campfire draws them: the flame's centre, scale and rotation, with its image filling the board's shorter side. **Fit** goes back to that frame.
+- **Palette.** The flame's 256-colour gradient becomes the palette. Iris or the presets can replace it afterwards.
+- **Triangles become maps.** Each transform becomes a map, and its card lists the variations it pours with.
+  - Moving a triangle, *Drift*, weight and colour all change the flame live.
+  - Untouched triangles keep the flame's exact coefficients.
+  - New triangles pour as `linear`. A duplicated triangle keeps its variations.
+- **Forces and feedback** use each transform's affine part, plus the variation chosen in its menu: Nephele's nine run on the GPU. If one of those nine is in the transform, it is picked automatically.
+  - Only the first 8 transforms drive the forces; all of them pour.
+- **Several flames in one file:** a picker appears.
+- **Leave flame** returns to a plain IFS.
+
+Campfire is included as a git submodule (`campfire/`, pinned). It loads only when a flame is opened.
+
 ## The IFS
 
 - Up to 8 maps. Each is edited as rotate · scale · aspect · shear · flip + translate, followed by a flame-style variation: linear, sinusoidal, spherical, swirl, horseshoe, polar, bubble, julia or gnarl.
@@ -109,9 +127,10 @@ No build step and no dependencies. Plain ES modules on WebGL1. Float or half-flo
 
 ```
 index.html  main.js  styles.css  snicker-ui.js
-engine/  gl.js  fluid.js  shaders.js  ifs.js  gnarl.js  palette.js  recorder.js
+engine/  gl.js  fluid.js  shaders.js  ifs.js  gnarl.js  palette.js  recorder.js  flamelink.js  flame-worker.js
+campfire/  (git submodule: snicker02/Campfire, its engine/ runs the flames)
 ui/      tabs.js  editor.js
-tests/   glsl.mjs (glslangValidator)  ifs.mjs (maths)  palette.mjs (stops, Iris round trip)  image.py (paint from an image)  detail.py (pour resolution, threads, edge pooling)  layout.py / editor.py / gnarl.py / cells.py / shot.py (headless Chrome)
+tests/   glsl.mjs (glslangValidator)  ifs.mjs (maths)  palette.mjs (stops, Iris round trip)  image.py (paint from an image)  detail.py (pour resolution, threads, edge pooling)  flame.py (flame import vs Campfire's own render)  layout.py / editor.py / gnarl.py / cells.py / shot.py (headless Chrome)
 ```
 
 ```
@@ -121,6 +140,7 @@ python3 -m http.server 8765 &  python3 tests/layout.py /tmp
 
 ## Changelog
 
+- **0.7.0** — **open JWildfire / Campfire flames.** A `.flame` (from the file picker, a drop, or Campfire via the shelf) pours with Campfire's own iterator, so every variation works, in the flame's own framing and gradient. Its transforms become editable triangles: moving one, drifting, or changing a weight or colour changes the flame live. The force field and feedback use the affine parts. Campfire is now a pinned git submodule, loaded only when a flame is opened. Clone with `git clone --recursive`.
 - **0.6.0** — detail: the fractal pour is drawn at full paint resolution on the GPU (the CPU chaos game is faster too). Bleed is off by default. New pigment threads (fine lines finer than the paint grid that ride the flow) and edge pooling.
 - **0.5.4** — an image on the board no longer fades: *Paint stays* applies only while fractal paint is pouring.
 - **0.5.3** — Paint from an image shows only the image: Fractal paint (pour + feedback) switches off by itself, and the IFS forces still stir the image. New Layers checkbox; Clear, Start and the scenes switch it back on.

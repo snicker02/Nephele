@@ -1,0 +1,3 @@
+[submodule "campfire"]
+	path = campfire
+	url = https://github.com/snicker02/Campfire.git

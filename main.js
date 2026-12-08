@@ -1,13 +1,14 @@
 // Nephele — IFS fluid painting. Brad Stefanov (snicker02), MIT.
-import { Fluid } from './engine/fluid.js?v=0.6.0';
-import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.6.0';
-import { PALETTES, MAXSTOPS, buildLut, exactLut, addStop, removeStop, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.6.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=0.6.0';
-import { initTabs } from './ui/tabs.js?v=0.6.0';
-import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=0.6.0';
-import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.6.0';
+import { Fluid } from './engine/fluid.js?v=0.7.0';
+import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.7.0';
+import { PALETTES, MAXSTOPS, buildLut, exactLut, addStop, removeStop, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.7.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=0.7.0';
+import { initTabs } from './ui/tabs.js?v=0.7.0';
+import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=0.7.0';
+import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.7.0';
+import { FlameLink, mapsFromFlame } from './engine/flamelink.js?v=0.7.0';
 
-const VERSION = '0.6.0';
+const VERSION = '0.7.0';
 const KEY = 'nephele.settings.v1';
 const $ = (id) => document.getElementById(id);
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -61,7 +62,13 @@ function load() {
 let saveT = 0;
 function persist() {
   clearTimeout(saveT);
-  saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) { /* full / private */ } }, 300);
+  saveT = setTimeout(() => {
+    try { localStorage.setItem(KEY, JSON.stringify(P)); }
+    catch (e) {
+      // full (a flame with big embedded pictures): keep everything but the flame's XML; the maps stay as a plain IFS
+      try { localStorage.setItem(KEY, JSON.stringify(P, (k, v) => (k === 'flameXml' ? undefined : v))); } catch (e2) { /* private */ }
+    }
+  }, 300);
 }
 const getK = (k) => k.split('.').reduce((o, p) => (o == null ? o : o[p]), P);
 function setK(k, v) { const ps = k.split('.'); let o = P; for (let i = 0; i < ps.length - 1; i++) o = o[ps[i]]; o[ps[ps.length - 1]] = v; }
@@ -97,7 +104,11 @@ function allocate(keep) {
   if (!P.ifs.fitted) refit();
   fitView();
 }
-function refit() { fit(P.ifs, fluid ? aspect() : 1); P.ifs.fitted = true; if (hist) clearPour(); persist(); }
+function refit() {
+  // a flame: its own camera frame (the flame's image fills the board's shorter side, as Campfire shows it)
+  if (P.ifs.flameXml) { P.ifs.c = [0, 0]; P.ifs.zoom = 1; P.ifs.o = [0, 0]; } else fit(P.ifs, fluid ? aspect() : 1);
+  P.ifs.fitted = true; if (hist) clearPour(); persist();
+}
 function ifsView() { const f = P.ifs; return { c: f.c, o: f.o, zoom: f.zoom * (f.zoomMul || 1), sym: f.sym, mirror: f.mirror, colorSpeed: f.colorSpeed }; }
 
 function sizeCanvas() {
@@ -317,7 +328,7 @@ function newFlame() {
 }
 function addTriangle(dup) {
   const maps = P.ifs.maps;
-  if (maps.length >= MAXMAPS) { toast(MAXMAPS + ' transforms is the limit'); return; }
+  if (maps.length >= maxMaps()) { toast(maxMaps() + ' transforms is the limit'); return; }
   const m = dup ? Object.assign({}, maps[editor.sel], { x: maps[editor.sel].x + 0.15, y: maps[editor.sel].y - 0.15 }) : identityMap(maps.length);
   maps.push(m);
   P.ifsName = 'Custom';
@@ -364,6 +375,57 @@ function setIfs(ifs, name) {
   P.ifsName = name || 'Custom';
   refit(); renderMaps(); syncUI(); persist();
 }
+// ── a JWildfire / Campfire flame as the IFS (engine/flamelink.js; Campfire's iterator runs in a worker) ──
+const flame = new FlameLink();
+flame.onerror = (msg) => toast('Flame: ' + msg, 4000);
+// a flame's transforms are all kept as maps (the force field and the feedback use the first MAXMAPS)
+function maxMaps() { return P.ifs.flameXml ? 64 : MAXMAPS; }
+let flameFiles = null;   // names of the flames in the last opened file (several: a picker)
+async function openFlame(xml, label, index = 0) {
+  let info;
+  toast('Opening the flame…', 6000);
+  try { info = await flame.load(xml, index); }
+  catch (e) { if (e.message !== 'superseded') toast('Could not open the flame: ' + e.message, 4000); return false; }
+  const keep = P.ifs;
+  P.ifs = { maps: mapsFromFlame(info), sym: 1, mirror: false, drift: keep.drift, driftSpeed: keep.driftSpeed, colorSpeed: keep.colorSpeed,
+    c: [0, 0], zoom: 1, o: [0, 0], zoomMul: 1, fitted: true, flameXml: xml, flameIndex: index, flameName: info.name || label || 'flame' };
+  P.ifsName = 'Custom';
+  flameFiles = info.count > 1 ? info.names : null;
+  // the flame's own gradient: all 256 colours exactly, 32 editable stops that follow it
+  const pal = info.palette, hx = pal.map(c => rgb2hex(c[0] / 255, c[1] / 255, c[2] / 255));
+  const st = []; for (let i = 0; i < MAXSTOPS; i++) { const t = i / (MAXSTOPS - 1); st.push({ t, c: hx[Math.round(t * 255)] }); }
+  setPalette(st, 'Custom', hx);
+  openMaps.clear(); openMaps.add(0);
+  if (editor) { editor.select(0); editor.invalidate(); }
+  clearPour(); simT = 0;
+  renderMaps(); renderFlameInfo(); syncUI(); persist();
+  const notes = [];
+  if (info.xforms.length > MAXMAPS) notes.push(`the force field uses the first ${MAXMAPS} of ${info.xforms.length} transforms`);
+  if (info.layers > 1) notes.push(`${info.layers} layers pour, the first is editable`);
+  if (info.warnings.length) notes.push(info.warnings.length + ' unsupported item' + (info.warnings.length > 1 ? 's' : ''));
+  toast('Flame “' + P.ifs.flameName + '”' + (notes.length ? ' — ' + notes.join('; ') : ''), notes.length ? 5000 : 2500);
+  return true;
+}
+function renderFlameInfo() {
+  const box = $('flameInfo'), f = P.ifs.flameXml;
+  box.hidden = !f;
+  if (!f) return;
+  const fl = flame.info;
+  $('flameName').textContent = P.ifs.flameName || 'flame';
+  $('flameMeta').textContent = fl ? `${fl.xforms.length} transforms${fl.finals ? ' + ' + fl.finals + ' final' : ''}${fl.is3D ? ' · 3D camera' : ''}${fl.warnings.length ? ' · not supported: ' + fl.warnings.slice(0, 3).join(', ') : ''}` : 'loading the flame engine…';
+  const sel = $('flamePick');
+  sel.hidden = !flameFiles;
+  if (flameFiles) {
+    sel.innerHTML = '';
+    flameFiles.forEach((n, i) => { const o = document.createElement('option'); o.value = i; o.textContent = (i + 1) + '. ' + (n || 'unnamed'); sel.append(o); });
+    sel.value = P.ifs.flameIndex || 0;
+  }
+}
+async function openFlameFile(file) {
+  const text = await file.text();
+  return openFlame(text, file.name.replace(/\.(flame|xml)$/i, ''));
+}
+
 // scene keys reset to their defaults first, so every scene looks the same however you got there
 const SCENE_KEYS = ['speed', 'seed', 'seedPts', 'seedKeep', 'contrast', 'ifsForce', 'ifsSwirl', 'ifsSharp', 'wind', 'feedback',
   'fractalPaint', 'seedSil', 'gnarl', 'gnarlScale', 'gnarlA', 'gnarlB', 'gnarlFlow', 'gnarlInner', 'gnarlOuter', 'gnarlLayout', 'gnarlC', 'gnarlAngle', 'gnarlPetals', 'gnarlOct', 'gnarlLac', 'gnarlWob', 'turb', 'turbScale', 'turbSpeed', 'curl', 'velKeep', 'paintKeep', 'bleed',
@@ -568,7 +630,14 @@ function renderMaps() {
       ctl.append(lab, inp, out); grid.append(ctl);
       bindRange(inp, () => m[k], (v) => { m[k] = v; P.ifsName = 'Custom'; if (k === 'col') sw.style.background = lutHex(v); });
     }
-    card.append(head, grid); box.append(card);
+    card.append(head);
+    if (P.ifs.flameXml) {
+      const fv = document.createElement('div'); fv.className = 'fv';
+      fv.textContent = m.fi != null && m.fi >= 0 ? 'Pours with: ' + (m.fv || 'linear') : 'New transform: pours as linear';
+      fv.title = 'The flame variations of this transform (Campfire draws the paint). The menu sets the variation the force field and feedback use.';
+      card.append(fv);
+    }
+    card.append(grid); box.append(card);
   });
 }
 
@@ -608,6 +677,13 @@ function buildUI() {
   $('bIfsRand').addEventListener('click', () => setIfs(Object.assign(makeIfs('Sierpinski'), randomIfs()), 'Random'));
   $('bIfsMut').addEventListener('click', () => { mutate(P.ifs); P.ifsName = 'Custom'; renderMaps(); syncUI(); persist(); });
   $('bIfsFit').addEventListener('click', () => { P.ifs.zoomMul = 1; refit(); syncUI(); });
+  $('bFlameOpen').addEventListener('click', () => $('flameFile').click());
+  $('flameFile').addEventListener('change', async () => {
+    const f = $('flameFile').files[0]; $('flameFile').value = '';
+    if (f) await openFlameFile(f);
+  });
+  $('flamePick').addEventListener('change', () => openFlame(P.ifs.flameXml, '', +$('flamePick').value));
+  $('bFlameLeave').addEventListener('click', () => { setIfs(makeIfs('Sierpinski'), 'Sierpinski'); toast('Back to a plain IFS'); });
   // flame editor
   $('bEdit').addEventListener('click', () => (editing ? startFlame() : enterEdit()));
   $('bBuild').addEventListener('click', enterEdit);
@@ -620,7 +696,7 @@ function buildUI() {
   $('eStart').addEventListener('click', startFlame);
   for (const b of document.querySelectorAll('#triMode button')) b.addEventListener('click', () => setTriMode(b.dataset.m));
   $('bAddMap').addEventListener('click', () => {
-    if (P.ifs.maps.length >= MAXMAPS) { toast(MAXMAPS + ' maps is the limit'); return; }
+    if (P.ifs.maps.length >= maxMaps()) { toast(maxMaps() + ' maps is the limit'); return; }
     P.ifs.maps.push(defaultMap(P.ifs.maps.length)); openMaps.add(P.ifs.maps.length - 1); P.ifsName = 'Custom'; renderMaps(); persist();
   });
   // palette
@@ -735,12 +811,22 @@ function buildUI() {
       getImage: () => boardBlob(1),
       getMeta: () => ({ name: 'nephele.png' }),
       onImage: (file) => paintFromFile(file),
+      onFlame: (xml, item) => openFlame(xml, item && item.name),
     });
     $('bShelf2').addEventListener('click', () => shelf.open());
   } else {
     $('bShelf').addEventListener('click', () => toast('The shared shelf loads from snicker02.github.io — not reachable right now'));
     $('bShelf2').addEventListener('click', () => $('bShelf').click());
   }
+  // drop a .flame (or an image) onto the page
+  window.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+  window.addEventListener('drop', async (e) => {
+    const f = e.dataTransfer && e.dataTransfer.files[0];
+    if (!f) return;
+    e.preventDefault();
+    if (/\.(flame|xml)$/i.test(f.name) || f.type === 'application/x-jwildfire-flame') await openFlameFile(f);
+    else if (/^image\//.test(f.type)) { try { await paintFromFile(f); } catch (err) { toast('Could not read that image: ' + err.message); } }
+  });
   // canvas
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointermove', onMove);
@@ -783,16 +869,20 @@ function frame(now) {
     const maps = animate(P.ifs, simT);
     const v = ifsView();
     const npts = Math.round(P.seedPts * 1000);
+    // a flame: Campfire's points (the newest batch; the last one again if the worker is behind)
+    let fb = null;
+    if (P.ifs.flameXml && flame.info) { flame.sync(maps); flame.run(true, npts); fb = flame.take(); }
+    const fpts = fb ? fb.pts : null, fn = fb ? fb.n : 0, isFlame = !!P.ifs.flameXml;
     if (fluid.gpuPour) {
       if (!ptsBuf || ptsBuf.length < npts * 3) ptsBuf = new Float32Array(npts * 3);
-      const n = hist.run(maps, v, npts, P.seedKeep, null, ptsBuf);
+      const n = isFlame ? (fpts ? hist.runPoints(fpts, fn, v, P.seedKeep, ptsBuf) : 0) : hist.run(maps, v, npts, P.seedKeep, null, ptsBuf);
       hist.pack(lut, P.contrast);
       // reference density per paint pixel: the densest coarse bin spread over its pixels (0.8: the same amount of
       // paint as the old coarse pour, measured)
       const T = fluid.T, cell = (T.yw * T.yh) / (T.cw * T.ch);
       fluid.pour(ptsBuf, n, P.seedKeep, 0.8 * hist.maxC / cell, P.contrast);
     } else {
-      hist.run(maps, v, npts, P.seedKeep);
+      if (isFlame) { if (fpts) hist.runPoints(fpts, fn, v, P.seedKeep); } else hist.run(maps, v, npts, P.seedKeep);
       hist.pack(lut, P.contrast);
       fluid.uploadEmitter(hist.A);
     }
@@ -810,6 +900,11 @@ function frame(now) {
     for (let i = 0; i < sub; i++) fluid.step(dt / sub, s, U, v, i === 0 || !tool ? tool : Object.assign({}, tool, { silPts: [] }));
     if (stroke) { stroke.vx *= 0.8; stroke.vy *= 0.8; }
   }
+  // the flame engine follows the flame in P (settings loaded, reload, preset picked), and rests while paused
+  if (flame.loading) { /* openFlame is waiting for it */ }
+  else if (P.ifs.flameXml) { if (flame.xml !== P.ifs.flameXml) { flame.load(P.ifs.flameXml, P.ifs.flameIndex || 0).then(() => renderFlameInfo(), (e) => { if (e.message !== 'superseded') toast('Could not open the flame: ' + e.message, 4000); }); renderFlameInfo(); } }
+  else if (flame.worker) { flame.stop(); flameFiles = null; renderFlameInfo(); }
+  if (flame.worker && (paused && !editing)) flame.run(false);
   let cursor = null;
   const sp = stroke ? stroke.sp : hover;
   if (sp && P.tool !== 'move') { const T = fluid.T; cursor = [sp[0], sp[1], P.toolSize * Math.min(T.yw, T.yh) / 2, stroke ? 0.5 : 0.8]; }
@@ -835,6 +930,12 @@ function boot() {
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fatal('The graphics context was lost — reload the page to continue.'); });
   editor = new FlameEditor({
     canvas, P: () => P, view: () => view, board: () => fluid.T, ifsView, lut: () => lut,
+    // a flame: the preview comes from Campfire's points too
+    sample: (h, n) => {
+      if (!P.ifs.flameXml) return false;
+      if (flame.info) { flame.sync(P.ifs.maps); flame.run(true, n); const b = flame.take(); if (b && b.fresh) h.runPoints(b.pts, b.n, ifsView(), 1); }
+      return true;
+    },
     dpr: () => canvas.width / Math.max(1, canvas.getBoundingClientRect().width),
     changed: (final) => {
       P.ifsName = 'Custom';
@@ -850,12 +951,12 @@ function boot() {
   new ResizeObserver(() => sizeCanvas()).observe($('view'));
   sizeCanvas();
   allocate(false);
-  renderPalette(); renderMaps(); syncUI();
+  renderPalette(); renderMaps(); renderFlameInfo(); syncUI();
   if (!localStorage.getItem('nephele.seen')) {
     try { localStorage.setItem('nephele.seen', '1'); } catch (e) { /* private */ }
     runScene('Orion glow');
   }
-  window.nephele = { get P() { return P; }, cellParams, siliconeDrops, get view() { return view; }, editor, enterEdit, startFlame, newFlame, addTriangle, get editing() { return editing; }, fluid, get hist() { return hist; }, runScene, surprise, spatter, refit, SCENES, version: VERSION, setPaused: (v) => window.__setPaused(v) };
+  window.nephele = { get P() { return P; }, cellParams, siliconeDrops, get view() { return view; }, editor, enterEdit, startFlame, openFlame, flame, newFlame, addTriangle, get editing() { return editing; }, fluid, get hist() { return hist; }, runScene, surprise, spatter, refit, SCENES, version: VERSION, setPaused: (v) => window.__setPaused(v) };
   requestAnimationFrame((t) => { last = t; frame(t); });
 }
 boot();

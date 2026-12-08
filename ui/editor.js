@@ -8,7 +8,7 @@
 // Dragging works like Campfire: O moves the origin while X and Y stay put; X or Y moves that corner; inside the
 // triangle moves, rotates or scales it (Move / Rotate / Scale), the right mouse button always rotates about O, and
 // the wheel over the selected triangle scales it about O.
-import { mapMatrix, fromMatrix, Hist } from '../engine/ifs.js?v=0.6.0';
+import { mapMatrix, fromMatrix, Hist } from '../engine/ifs.js?v=0.7.0';
 
 export const TRI_COLORS = ['#ff9b4a', '#5ad0ff', '#9dff6a', '#ff6ad5', '#ffe15a', '#a98bff', '#5affc8', '#ff6a6a'];
 
@@ -67,7 +67,7 @@ export class FlameEditor {
     if (this.dirty) { h.clear(); h.qx = 0.1; h.qy = 0.1; this.dirty = false; this.total = 0; }
     if (this.total > 6e6) return;              // converged: stop spending CPU
     const n = 60000;
-    h.run(a.P().ifs.maps, a.ifsView(), n, 1);
+    if (!(a.sample && a.sample(h, n))) h.run(a.P().ifs.maps, a.ifsView(), n, 1);
     this.total += n;
     // tone map (log density, palette colour), rows flipped for the 2D canvas
     const cnt = h.cnt, cs = h.csum, d = this.img.data, lut = a.lut();
