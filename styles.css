@@ -154,3 +154,9 @@ body.editing #gl { cursor: default; }
 body.tabbed .editbar { left: 6px; right: 46px; top: 6px; padding: 4px; }
 body.editing #bPause { display: none; }
 body.tabbed #eStart { order: -1; }
+
+/* flame import */
+.flameinfo { border: 1px solid #ffffff1a; border-radius: 8px; padding: 6px 8px; margin: 6px 0; background: #ffffff08; }
+.flameinfo .row b { flex: 1; color: #ffcf8a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flameinfo select { width: 100%; margin: 4px 0; }
+.map .fv { font-size: 11px; color: #ffcf8a; margin: 4px 0 2px; overflow-wrap: anywhere; }

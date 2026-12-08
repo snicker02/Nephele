@@ -195,6 +195,49 @@ export class Hist {
   }
 
 
+  // The same plotting for points made elsewhere (a JWildfire / Campfire flame: engine/flame-worker.js): pts holds
+  // (x, y, colour) in IFS space. Symmetry, mirror and the view apply as in run(); the wind is the step between
+  // consecutive points, as in run().
+  runPoints(pts, npts, ifs, keep, out) {
+    const W = this.w, H = this.h;
+    const cnt = this.cnt, csum = this.csum, wx = this.wx, wy = this.wy;
+    if (keep < 1) for (let i = 0; i < cnt.length; i++) { cnt[i] *= keep; csum[i] *= keep; wx[i] *= keep; wy[i] *= keep; }
+    let st = (this.rs = (this.rs || 0x9e3779b9) >>> 0) || 1;
+    const rand = () => { st ^= st << 13; st >>>= 0; st ^= st >>> 17; st ^= st << 5; st >>>= 0; return st / 4294967296; };
+    const sym = Math.max(1, Math.round(ifs.sym || 1)), mir = !!ifs.mirror;
+    const sc = new Float64Array(sym), ss = new Float64Array(sym);
+    for (let k = 0; k < sym; k++) { sc[k] = Math.cos(k * 2 * Math.PI / sym); ss[k] = Math.sin(k * 2 * Math.PI / sym); }
+    const half = 0.5 * Math.min(W, H);
+    const z = ifs.zoom * half, cx = ifs.c[0], cy = ifs.c[1], ox = W * 0.5 + ifs.o[0] * half, oy = H * 0.5 + ifs.o[1] * half;
+    const iw = 1 / W, ih = 1 / H;
+    const cap = out ? Math.floor(out.length / 3) : 0;
+    let x = pts[0], y = pts[1], j = 0;
+    let bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9;
+    for (let i = 0; i < npts; i++) {
+      const nx = pts[i * 3], ny = pts[i * 3 + 1], c = pts[i * 3 + 2];
+      let wdx = nx - x, wdy = ny - y;
+      x = nx; y = ny;
+      let sx = x, sy = y;
+      if (mir && rand() < 0.5) { sx = -sx; wdx = -wdx; }
+      if (sym > 1) {
+        const q = (rand() * sym) | 0, ca = sc[q], sa = ss[q];
+        const tx = sx * ca - sy * sa; sy = sx * sa + sy * ca; sx = tx;
+        const tw = wdx * ca - wdy * sa; wdy = wdx * sa + wdy * ca; wdx = tw;
+      }
+      if (sx < bx0) bx0 = sx; if (sx > bx1) bx1 = sx; if (sy < by0) by0 = sy; if (sy > by1) by1 = sy;
+      const px = (sx - cx) * z + ox, py = (sy - cy) * z + oy;
+      if (px < 0 || py < 0 || px >= W || py >= H) continue;
+      const idx = (py | 0) * W + (px | 0);
+      cnt[idx] += 1; csum[idx] += c;
+      const wl = 1 / (Math.sqrt(wdx * wdx + wdy * wdy) || 1);
+      wx[idx] += wdx * wl; wy[idx] += wdy * wl;
+      if (j < cap) { const o = j * 3; out[o] = px * iw; out[o + 1] = py * ih; out[o + 2] = c; j++; }
+    }
+    this.rs = st;
+    this.bbox = [bx0, by0, bx1, by1];
+    return j;
+  }
+
   // pack into RGBA8: A = pigment colour (sRGB) + density, B = orbit wind
   pack(lut, contrast = 1) {
     const N = this.w * this.h, cnt = this.cnt, A = this.A, B = this.B;
