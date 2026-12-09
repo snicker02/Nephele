@@ -44,7 +44,7 @@ function start() {
     id: s.dataset.sec, title: s.querySelector(':scope > h2').textContent.trim(), icon: ICONS[s.dataset.sec] || 'dot', el: s
   }));
   const kit = window.SnickerKit.create({
-    app: 'Nephele', version: '1.0.0',
+    app: 'Nephele', version: '1.0.1',
     viewer: $('view'),
     sections,
     presets: false,
