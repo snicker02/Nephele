@@ -5,7 +5,7 @@
 // post symmetry and 3D camera of the flame; only the affine part (and weight / colour) follows the maps. Each
 // map remembers its transform (fi) and the exact coefficients it came with: until the triangle is moved, the
 // flame pours exactly as it was saved (the editable form rounds near-degenerate matrices).
-import { fromMatrix, mapMatrix, VARIATIONS } from './ifs.js?v=1.0.0';
+import { fromMatrix, mapMatrix, VARIATIONS } from './ifs.js?v=1.0.1';
 
 // 2×3 affine as [a b c d e f]: x' = a x + b y + e, y' = c x + d y + f
 export function mul(P, Q) {
@@ -58,7 +58,7 @@ export class FlameLink {
   }
   ensure() {
     if (this.worker) return;
-    this.worker = new Worker(new URL('./flame-worker.js?v=1.0.0', import.meta.url), { type: 'module' });
+    this.worker = new Worker(new URL('./flame-worker.js?v=1.0.1', import.meta.url), { type: 'module' });
     this.worker.onmessage = (e) => this.msg(e.data);
     this.worker.onerror = (e) => { const r = this.loading; this.loading = null; if (r) r.rej(new Error(e.message || 'the flame engine did not load')); };
   }

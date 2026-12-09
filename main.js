@@ -1,13 +1,13 @@
 // Nephele — IFS fluid painting. Brad Stefanov (snicker02), MIT.
-import { Fluid } from './engine/fluid.js?v=1.0.0';
-import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=1.0.0';
-import { PALETTES, MAXSTOPS, buildLut, exactLut, addStop, removeStop, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=1.0.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=1.0.0';
-import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=1.0.0';
-import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=1.0.0';
-import { FlameLink, mapsFromFlame } from './engine/flamelink.js?v=1.0.0';
+import { Fluid } from './engine/fluid.js?v=1.0.1';
+import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=1.0.1';
+import { PALETTES, MAXSTOPS, buildLut, exactLut, addStop, removeStop, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=1.0.1';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=1.0.1';
+import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=1.0.1';
+import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=1.0.1';
+import { FlameLink, mapsFromFlame } from './engine/flamelink.js?v=1.0.1';
 
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const KEY = 'nephele.settings.v1';
 const $ = (id) => document.getElementById(id);
 const clone = (o) => JSON.parse(JSON.stringify(o));
