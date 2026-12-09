@@ -129,7 +129,7 @@ No build step and no dependencies. Plain ES modules on WebGL1. Float or half-flo
 index.html  main.js  styles.css  snicker-ui.js
 engine/  gl.js  fluid.js  shaders.js  ifs.js  gnarl.js  palette.js  recorder.js  flamelink.js  flame-worker.js
 campfire/  (git submodule: snicker02/Campfire, its engine/ runs the flames)
-ui/      tabs.js  editor.js
+ui/      kit-glue.js (snicker-kit)  editor.js
 tests/   glsl.mjs (glslangValidator)  ifs.mjs (maths)  palette.mjs (stops, Iris round trip)  image.py (paint from an image)  detail.py (pour resolution, threads, edge pooling)  flame.py (flame import vs Campfire's own render)  layout.py / editor.py / gnarl.py / cells.py / shot.py (headless Chrome)
 ```
 
@@ -140,6 +140,7 @@ python3 -m http.server 8765 &  python3 tests/layout.py /tmp
 
 ## Changelog
 
+- **1.0.0** — Desktop runs on snicker-kit, the shared snicker02 control system loaded from snicker02.github.io: a section rail on the left, each panel section is a floating palette beside the artwork (compact scrub fields, starred settings, search), and a standard top bar (Theme, Open, Export, Undo/Redo, Random, Reset, app buttons, Shelf, Fullscreen, Help). Export saves any width × height or a size preset as PNG, JPG or WebP. Phones use the kit's docked view with tabs, which replaces the app's own phone tabs. Flame, Pause, Clear, Calm, Stars and Rec sit in the top bar; Build flame opens the IFS palette next to the triangle editor, whose bar now sits on the right so palettes don't cover it.
 - **0.7.0** — **open JWildfire / Campfire flames.** A `.flame` (from the file picker, a drop, or Campfire via the shelf) pours with Campfire's own iterator, so every variation works, in the flame's own framing and gradient. Its transforms become editable triangles: moving one, drifting, or changing a weight or colour changes the flame live. The force field and feedback use the affine parts. Campfire is now a pinned git submodule, loaded only when a flame is opened. Clone with `git clone --recursive`.
 - **0.6.0** — detail: the fractal pour is drawn at full paint resolution on the GPU (the CPU chaos game is faster too). Bleed is off by default. New pigment threads (fine lines finer than the paint grid that ride the flow) and edge pooling.
 - **0.5.4** — an image on the board no longer fades: *Paint stays* applies only while fractal paint is pouring.

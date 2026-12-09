@@ -78,19 +78,6 @@ input[type=color] { width: 38px; height: 28px; padding: 0; border: 1px solid #33
 .fatal { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 30px; background: #0d0d14f0; text-align: center; font-size: 15px; }
 
 /* ── phones: docked view, tabs underneath ── */
-body.tabbed #main { display: flex; flex-direction: column; }
-body.tabbed #view { flex: none; height: 48dvh; }
-body.tabbed #tabbar {
-  display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 6px 8px; flex: none;
-  background: #121219; border-bottom: 1px solid #24262d; border-top: 1px solid #24262d;
-}
-body.tabbed #tabbar::-webkit-scrollbar { display: none; }
-body.tabbed #tabbar button { flex: none; border-radius: 999px; padding: 6px 14px; }
-body.tabbed #tabbar button.on { background: #8f6bff; border-color: #8f6bff; color: #0d0820; font-weight: 600; }
-body.tabbed #panel { flex: 1; min-height: 0; border-left: 0; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
-body.tabbed #panel > .sec { display: none; border-bottom: 0; }
-body.tabbed #panel > .sec.tabon { display: block; }
-body.tabbed #panel > .sec > h2 { display: none; }
 body.tabbed .sub, body.tabbed .stat { display: none; }
 body.tabbed .toolstrip { left: 6px; top: auto; bottom: 6px; right: 46px; flex-direction: row; overflow-x: auto; scrollbar-width: none; padding: 4px; }
 body.tabbed .toolstrip::-webkit-scrollbar { display: none; }
@@ -99,12 +86,6 @@ body.tabbed .toolstrip button b { font-size: 15px; }
 body.tabbed .fit { right: 6px; bottom: 10px; }
 body.tabbed .hint { display: none; }
 /* landscape phone: view left, column on the right */
-body.tabbed.land #main { display: grid; grid-template-columns: 1fr 300px; grid-template-rows: auto 1fr; }
-body.tabbed.land #view { grid-column: 1; grid-row: 1 / 3; height: auto; }
-body.tabbed.land #tabbar { grid-column: 2; grid-row: 1; border-top: 0; }
-body.tabbed.land #panel { grid-column: 2; grid-row: 2; border-left: 1px solid #24262d; }
-body.tabbed.land #topbar { padding: 3px 8px; }
-
 @media (pointer: coarse) {
   button, select { min-height: 38px; }
   .toolstrip button { min-height: 0; }
@@ -160,3 +141,14 @@ body.tabbed #eStart { order: -1; }
 .flameinfo .row b { flex: 1; color: #ffcf8a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .flameinfo select { width: 100%; margin: 4px 0; }
 .map .fv { font-size: 11px; color: #ffcf8a; margin: 4px 0 2px; overflow-wrap: anywhere; }
+
+/* ── snicker-kit: #view is the kit's view; each panel section is a palette (desktop) or a tab (phones) ── */
+.sk-view > #view { position: absolute; inset: 0; }
+.sk-legacy.sec { padding: 0; border: 0; }
+.sk-legacy .row, .sk-legacy .ctl, .sk-legacy .chk { margin: 0; }
+.sk-legacy .wide { margin: 2px 0; }
+.sk-legacy .note, .sk-legacy .sub2, .sk-legacy #maps, .sk-legacy #stops, .sk-legacy #palStrip, .sk-legacy .flameinfo, .sk-legacy .credit, .sk-legacy > button { grid-column: 1 / -1; }
+.sk-legacy .note { margin: 0; }
+.sk-legacy .sub2 { margin: 6px 0 0; }
+.sk-legacy #palStrip { width: 100%; }
+body.sk:not(.tabbed) .editbar { left: auto; max-width: calc(100% - 340px); }
