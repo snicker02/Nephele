@@ -1,14 +1,13 @@
 // Nephele — IFS fluid painting. Brad Stefanov (snicker02), MIT.
-import { Fluid } from './engine/fluid.js?v=0.7.0';
-import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=0.7.0';
-import { PALETTES, MAXSTOPS, buildLut, exactLut, addStop, removeStop, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=0.7.0';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=0.7.0';
-import { initTabs } from './ui/tabs.js?v=0.7.0';
-import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=0.7.0';
-import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=0.7.0';
-import { FlameLink, mapsFromFlame } from './engine/flamelink.js?v=0.7.0';
+import { Fluid } from './engine/fluid.js?v=1.0.0';
+import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=1.0.0';
+import { PALETTES, MAXSTOPS, buildLut, exactLut, addStop, removeStop, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=1.0.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=1.0.0';
+import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=1.0.0';
+import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=1.0.0';
+import { FlameLink, mapsFromFlame } from './engine/flamelink.js?v=1.0.0';
 
-const VERSION = '0.7.0';
+const VERSION = '1.0.0';
 const KEY = 'nephele.settings.v1';
 const $ = (id) => document.getElementById(id);
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -78,7 +77,7 @@ const canvas = $('gl');
 let gl, fluid, hist, lut, rec;
 let view = { scale: 1, cx: 0, cy: 0 };
 let paused = false, simT = 0;
-let editing = false, editor = null, tabs = null;
+let editing = false, editor = null;
 const ov = $('ov');
 
 function fatal(msg) { const f = $('fatal'); f.textContent = msg; f.hidden = false; }
@@ -303,7 +302,7 @@ function setEditing(on) {
     window.__setPaused(true);
     editor.invalidate();
     editor.select(Math.min(editor.sel, P.ifs.maps.length - 1));
-    if (tabs && document.body.classList.contains('tabbed')) tabs.select('ifs');
+    if (window.__kit) window.__kit.openSection('ifs');
   } else {
     const g = ov.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, ov.width, ov.height);
   }
@@ -486,6 +485,8 @@ function autoLevels() {
   syncUI(); persist();
   toast(`Levels ${Math.round(P.black * 255)}–${Math.round(P.white * 255)}`);
 }
+// for the snicker-kit glue (ui/kit-glue.js): paint size and a render at a whole-number scale
+window.nepheleKit = { size: () => (fluid && fluid.T ? [fluid.T.yw, fluid.T.yh] : null), render: (scale) => boardCanvas(scale) };
 function boardBlob(scale) { return new Promise(res => boardCanvas(scale).toBlob(res, 'image/png')); }
 function download(blob, name) {
   const a = document.createElement('a');
@@ -947,7 +948,6 @@ function boot() {
     },
   });
   buildUI();
-  tabs = initTabs(() => { sizeCanvas(); fitView(); });
   new ResizeObserver(() => sizeCanvas()).observe($('view'));
   sizeCanvas();
   allocate(false);
