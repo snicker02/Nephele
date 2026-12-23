@@ -11,7 +11,7 @@ with sync_playwright() as p:
     pg = b.new_page(viewport={'width': 1000, 'height': 800})
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
-    pg.add_init_script("localStorage.setItem('nephele.seen','1'); localStorage.setItem('nephele.settings.v1', JSON.stringify({res:512}));")
+    pg.add_init_script("localStorage.setItem('nephele.seen','1'); localStorage.setItem('Nephele.kit', '{\"level\":\"full\"}'); localStorage.setItem('nephele.settings.v1', JSON.stringify({res:512}));")
     pg.goto('http://localhost:8765/index.html'); pg.wait_for_function('window.nephele')
     r = pg.evaluate("""async () => {
       const { uniforms, animate } = await import('./engine/ifs.js?v=' + window.nephele.version);

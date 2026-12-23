@@ -24,7 +24,7 @@ with sync_playwright() as p:
         ctx.route('https://snicker02.github.io/shared/' + nm, (lambda body: lambda r: r.fulfill(status=200, content_type='application/javascript', body=body))(body))
     errs = []
     pg = ctx.new_page(); pg.on('pageerror', lambda e: errs.append(str(e)))
-    pg.add_init_script("localStorage.setItem('nephele.seen','1'); if (!localStorage.getItem('nephele.settings.v1')) localStorage.setItem('nephele.settings.v1', JSON.stringify({res:512, shape:'1:1'}));")
+    pg.add_init_script("localStorage.setItem('nephele.seen','1'); localStorage.setItem('Nephele.kit', '{\"level\":\"full\"}'); if (!localStorage.getItem('nephele.settings.v1')) localStorage.setItem('nephele.settings.v1', JSON.stringify({res:512, shape:'1:1'}));")
     pg.goto('http://localhost:8765/index.html'); pg.wait_for_function('window.nephele')
     r = pg.evaluate("""async (XML) => {
       const n = window.nephele, out = {};

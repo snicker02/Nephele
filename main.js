@@ -1,13 +1,15 @@
 // Nephele — IFS fluid painting. Brad Stefanov (snicker02), MIT.
-import { Fluid } from './engine/fluid.js?v=1.0.1';
-import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=1.0.1';
-import { PALETTES, MAXSTOPS, buildLut, exactLut, addStop, removeStop, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=1.0.1';
-import { Recorder, recordingSupport } from './engine/recorder.js?v=1.0.1';
-import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=1.0.1';
-import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=1.0.1';
-import { FlameLink, mapsFromFlame } from './engine/flamelink.js?v=1.0.1';
+import { Fluid } from './engine/fluid.js?v=1.1.0';
+import { Hist, animate, uniforms, fit, makeIfs, randomIfs, mutate, IFS_PRESETS, VARIATIONS, MAXMAPS, defaultMap } from './engine/ifs.js?v=1.1.0';
+import { PALETTES, MAXSTOPS, buildLut, exactLut, addStop, removeStop, randomPalette, hex2rgb, rgb2hex, rgb2od } from './engine/palette.js?v=1.1.0';
+import { Recorder, recordingSupport } from './engine/recorder.js?v=1.1.0';
+import { INNER, OUTER, LAYOUT, drawPreview } from './engine/gnarl.js?v=1.1.0';
+import { FlameEditor, identityMap, TRI_COLORS } from './ui/editor.js?v=1.1.0';
+import { FlameLink, mapsFromFlame } from './engine/flamelink.js?v=1.1.0';
+import { OnPicture, fileOf } from './ui/onpicture.js?v=1.1.0';
+import { breedLook, surpriseLook, onPaper } from './engine/evolve.js?v=1.1.0';
 
-const VERSION = '1.0.1';
+const VERSION = '1.1.0';
 const KEY = 'nephele.settings.v1';
 const $ = (id) => document.getElementById(id);
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -48,6 +50,15 @@ const SCENES = {
   'Sumi gnarl': { ifs: 'Maple', pal: 'Sumi', set: { medium: 1, ground: '#efe8da', bleed: 0.15, hide: 2.2, seed: 0.8, ifsForce: 0.2, gnarl: 0.6, gnarlScale: 5, turb: 0.1, curl: 2, feedback: 0.2, wind: 0.3, grain: 0.8 } },
 };
 
+Object.assign(SCENES, {
+  'Rose window': { ifs: 'Crystal', ifsOver: { sym: 8 }, pal: 'Veil', set: { medium: 2, ground: '#07050f', glow: 1.1, seed: 0.9, ifsForce: 0.15, ifsSwirl: 0.3, turb: 0.06, curl: 4, feedback: 0.6, wind: 0.2 } },
+  'Dragon smoke': { ifs: 'Dragon', ifsOver: { sym: 2 }, pal: 'Crab', set: { ...DARK, seed: 1.1, ifsForce: 0.7, ifsSwirl: 0.9, turb: 0.4, curl: 14, wind: 0.8 } },
+  'Tide pool': { ifs: 'Bubble cloud', pal: 'Carina', set: { medium: 0, ground: '#07161c', seed: 1, paintKeep: 0.9992, ifsForce: 0.3, gnarl: 0.8, gnarlLayout: 2, gnarlInner: 1, gnarlScale: 2.2, turb: 0.15, curl: 6, wind: 0.5 } },
+  'Ink wings': { ifs: 'Horseshoe veil', ifsOver: { sym: 1, mirror: true }, pal: 'Ink wash', set: { medium: 1, ground: '#f3eee2', hide: 1.8, seed: 0.9, ifsForce: 0.25, ifsSwirl: 0.3, turb: 0.2, curl: 6, wind: 0.6, grain: 0.6 } },
+  'Copper knots': { ifs: 'Gnarl knot', ifsOver: { sym: 3 }, pal: 'Gnarl bark', set: { medium: 0, ground: '#0d1213', seed: 1, paintKeep: 0.999, ifsForce: 0.2, gnarl: 0.9, gnarlOuter: 1, gnarlInner: 2, gnarlScale: 3.2, turb: 0.05, curl: 4, wind: 0.3 } },
+  'Frost ferns': { ifs: 'Barnsley fern', ifsOver: { sym: 5 }, pal: 'Ice', set: { medium: 2, ground: '#040813', glow: 1.1, seed: 1, ifsForce: 0.15, ifsSwirl: 0.5, turb: 0.1, curl: 4, feedback: 0.4, wind: 0.5 } },
+});
+
 // ── state ──
 let P;
 function load() {
@@ -60,6 +71,7 @@ function load() {
 }
 let saveT = 0;
 function persist() {
+  commitSoon();
   clearTimeout(saveT);
   saveT = setTimeout(() => {
     try { localStorage.setItem(KEY, JSON.stringify(P)); }
@@ -108,7 +120,7 @@ function refit() {
   if (P.ifs.flameXml) { P.ifs.c = [0, 0]; P.ifs.zoom = 1; P.ifs.o = [0, 0]; } else fit(P.ifs, fluid ? aspect() : 1);
   P.ifs.fitted = true; if (hist) clearPour(); persist();
 }
-function ifsView() { const f = P.ifs; return { c: f.c, o: f.o, zoom: f.zoom * (f.zoomMul || 1), sym: f.sym, mirror: f.mirror, colorSpeed: f.colorSpeed }; }
+function ifsView(f = P.ifs) { return { c: f.c, o: f.o, zoom: f.zoom * (f.zoomMul || 1), sym: f.sym, mirror: f.mirror, colorSpeed: f.colorSpeed }; }
 
 function sizeCanvas() {
   const r = $('view').getBoundingClientRect();
@@ -116,14 +128,23 @@ function sizeCanvas() {
   const w = Math.max(2, Math.round(r.width * dpr)), h = Math.max(2, Math.round(r.height * dpr));
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; fitView(); }
 }
+function viewMoved() { const f = view.fit; return !!f && (Math.abs(view.scale / f.scale - 1) > 0.01 || Math.hypot(view.cx - f.cx, view.cy - f.cy) > 0.01 * Math.max(fluid.T.yw, fluid.T.yh)); }
 function fitView() {
   if (!fluid || !fluid.T) return;
-  const T = fluid.T, cw = canvas.width, ch = canvas.height;
-  view.scale = Math.max(T.yw / cw, T.yh / ch) * 1.04;
-  view.cx = T.yw / 2; view.cy = T.yh / 2;
+  const T = fluid.T, cw = canvas.width, ch = canvas.height, tabbed = document.body.classList.contains('tabbed');
+  if (document.body.classList.contains('sk-nosecs')) {   // Simple / My setup: the bar under the board, the tools beside it
+    const d = Math.min(2, window.devicePixelRatio || 1), p = !tabbed ? { l: 18, r: 90, t: 18, b: 88 } : cw > ch ? { l: 8, r: 66, t: 8, b: 72 } : { l: 10, r: 10, t: 10, b: 148 };
+    const s = Math.max(T.yw / Math.max(40, cw - (p.l + p.r) * d), T.yh / Math.max(40, ch - (p.t + p.b) * d));
+    view.scale = s; view.cx = T.yw / 2 + (p.r - p.l) * d / 2 * s; view.cy = T.yh / 2 + (p.t - p.b) * d / 2 * s;
+  } else {
+    view.scale = Math.max(T.yw / cw, T.yh / ch) * 1.04;
+    view.cx = T.yw / 2; view.cy = T.yh / 2;
+  }
+  view.fit = { scale: view.scale, cx: view.cx, cy: view.cy };
 }
 
-function look(cursor) {
+function look(cursor, Q = P) {
+  const P = Q;
   return {
     medium: +P.medium, hide: P.hide, bump: P.bump, gloss: P.gloss, light: P.light * Math.PI / 180,
     grain: P.grain, weave: P.weave, glow: P.glow, exposure: P.exposure,
@@ -208,6 +229,8 @@ function onDown(e) {
   }
   if (e.button === 1 || e.button === 2) { gesture = { pan: true, x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy }; return; }
   const sp = toSim(e.clientX, e.clientY);
+  // no brush color on screen: each stroke takes another color of the painting
+  if (P.tool === 'paint' && window.__kit && !window.__kit.itemShown('brushColor')) { P.brushColor = lutHex(0.15 + 0.85 * Math.random()); $('brushColor').value = P.brushColor; }
   stroke = { type: P.tool, sp, w: simToWorld(sp), t: performance.now(), vx: 0, vy: 0, x0: e.clientX, y0: e.clientY, t0: performance.now() };
 }
 function onMove(e) {
@@ -361,7 +384,7 @@ function setTool(t) {
 // the palette as a LUT: the exact gradient picked from Iris while it is untouched, else the stops (sRGB)
 let palVer = 0;
 function updateLut() { lut = makeLut(); if (fluid) fluid.setLut(lut); }
-function makeLut(n = 256) { return P.paletteExact && P.paletteExact.length > 1 ? exactLut(P.paletteExact, n) : buildLut(P.palette, n); }
+function makeLut(n = 256, Q = P) { const P = Q; return P.paletteExact && P.paletteExact.length > 1 ? exactLut(P.paletteExact, n) : buildLut(P.palette, n); }
 function setPalette(stops, name, exact) {
   P.palette = clone(stops); P.palName = name || 'Custom';
   P.paletteExact = exact || null;
@@ -486,7 +509,92 @@ function autoLevels() {
   toast(`Levels ${Math.round(P.black * 255)}–${Math.round(P.white * 255)}`);
 }
 // for the snicker-kit glue (ui/kit-glue.js): paint size and a render at a whole-number scale
-window.nepheleKit = { size: () => (fluid && fluid.T ? [fluid.T.yw, fluid.T.yh] : null), render: (scale) => boardCanvas(scale) };
+// ── looks: what Undo, the galleries and the mutation grid work with ──
+// Every setting that shapes the painting. A flame's file is long, so it is kept once and looks carry its number.
+const NOT_LOOK = new Set(['res', 'shape', 'speed', 'iters', 'tool', 'toolSize', 'toolStrength', 'brushColor', 'pngScale', 'recFmt', 'recFps', 'mbps', 'startClean', 'silMode', 'silAmount', 'brushSil', 'heat', 'thrCount', 'showSil', 'showHeat', 'bg']);
+const LOOK_KEYS = Object.keys(DEFAULTS).filter(k => !NOT_LOOK.has(k)), flameFilesSeen = [];
+function lookNow() {
+  const l = {}; for (const k of LOOK_KEYS) l[k] = P[k];
+  const x = l.ifs.flameXml;
+  if (x) { let i = flameFilesSeen.indexOf(x); if (i < 0) i = flameFilesSeen.push(x) - 1; l.ifs = Object.assign({}, l.ifs, { flameXml: '#' + i }); }
+  return clone(l);
+}
+// how: 'clear' starts on a clean board, 'over' lets the old paint dissolve into it, 'keep' leaves the paint alone
+function applyLook(l, how) {
+  const q = clone(l); if (q.ifs.flameXml) q.ifs.flameXml = flameFilesSeen[+q.ifs.flameXml.slice(1)];
+  const same = JSON.stringify(q.ifs) === JSON.stringify(P.ifs);
+  Object.assign(P, q); palVer++; if (!same) { openMaps.clear(); openMaps.add(0); if (editor) editor.sel = 0; }
+  updateLut(); renderPalette(); renderMaps(); renderFlameInfo(); syncUI(); persist();
+  if (how === 'clear') { clearBoard(); simT = 0; } else if (how === 'over') { if (!same) clearPour(); if (P.fractalPaint) { dissolve = 1.1; fluid.T.TH.forEach(o => fluid.clearTarget(o)); } }
+}
+let commitT = 0;
+function commitNow() { clearTimeout(commitT); if (window.__kit) window.__kit.commit(); }
+function commitSoon() { clearTimeout(commitT); commitT = setTimeout(commitNow, 350); }
+const baseLook = () => { const l = {}; for (const k of LOOK_KEYS) l[k] = DEFAULTS[k]; return clone(l); };
+function sceneLook(name) {
+  const sc = SCENES[name], l = Object.assign(baseLook(), sc.set, { palette: PALETTES[sc.pal], palName: sc.pal, paletteExact: null, ifsName: sc.ifs });
+  l.ifs = Object.assign(makeIfs(sc.ifs), sc.ifsOver || {}, { zoomMul: 1, fitted: true }); fit(l.ifs, aspect());
+  return clone(l);
+}
+// A small painting of any look: its own little fluid, run for a few seconds of paint, off to the side.
+let mini = null;
+async function paintSmall(l, w, h, secs) {
+  if (!mini) {
+    const cv = document.createElement('canvas'), g = cv.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: false }); if (!g) throw new Error('no second drawing surface');
+    mini = { F: new Fluid(g), busy: Promise.resolve() };
+  }
+  const run = async () => {
+    const F = mini.F, k = Math.max(1, 150 / Math.min(w, h)), W = Math.round(w * k), H = Math.round(h * k), T0 = F.T, c = Math.min(1, 160 / Math.max(W / 2, H / 2));
+    if (!T0 || T0.yw !== W || T0.yh !== H) F.setup(W, H, false, Math.max(16, Math.round(W / 2 * c)), Math.max(16, Math.round(H / 2 * c))); else F.clearAll();
+    F.time = 0;
+    const T = F.T, H1 = new Hist(T.cw, T.ch), L = makeLut(256, l), v = ifsView(l.ifs), isFlame = !!l.ifs.flameXml, n = Math.round(Math.min(l.seedPts * 1000, W * H * 0.5)), buf = new Float32Array(n * 3), dt = 1 / 30, steps = Math.round(secs / dt);
+    F.setLut(L);
+    const s = Object.assign({}, P, l, { iters: 12, cells: {}, threads: null });
+    for (let i = 0; i < steps; i++) {
+      const maps = animate(l.ifs, i * dt), b = isFlame && flame.info ? flame.take() : null;
+      const m = isFlame ? (b ? H1.runPoints(b.pts, Math.min(n, b.n), v, l.seedKeep, buf) : 0) : H1.run(maps, v, n, l.seedKeep, null, buf);
+      H1.pack(L, l.contrast);
+      if (F.gpuPour) F.pour(buf, m, l.seedKeep, 0.8 * H1.maxC * T.cw * T.ch / (T.yw * T.yh), l.contrast); else F.uploadEmitter(H1.A);
+      F.uploadWind(H1.B); F.step(dt, s, uniforms(maps), v, null);
+      if (i % 12 === 11) await new Promise(r => setTimeout(r));
+    }
+    const px = F.exportPixels(1, Object.assign(look(null, Object.assign({}, P, l)), { threads: false })), a = document.createElement('canvas'); a.width = px.width; a.height = px.height;
+    a.getContext('2d').putImageData(new ImageData(px.data, px.width, px.height), 0, 0);
+    if (W === w && H === h) return a;
+    const o = document.createElement('canvas'); o.width = w; o.height = h; const g = o.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(a, 0, 0, w, h); return o;
+  };
+  const job = mini.busy.then(run, run); mini.busy = job.catch(() => {}); return job;
+}
+function makePic() {
+  const app = {
+    version: VERSION, stage: $('view'), toast: m => toast(m), ready: () => !!fluid && !editing, aspect: () => aspect(),
+    looks: () => [['', Object.keys(SCENES).map(n => ({ key: n, name: n }))]],
+    pick(k) { commitNow(); applyLook(sceneLook(k), 'clear'); if (paused) window.__setPaused(false); commitNow(); },
+    state: lookNow,
+    adopt({ fresh, ...l }) { commitNow(); applyLook(l, fresh ? 'clear' : 'over'); if (paused) window.__setPaused(false); commitNow(); },
+    draw: (l, w, h) => paintSmall(l, w, h, w < 150 ? 1.6 : 2.6),
+    breed: (l, s) => breedLook(l, s, aspect()), surprise: () => Object.assign(surpriseLook(baseLook(), Object.keys(SCENES).map(n => () => sceneLook(n)), aspect()), { fresh: true }),
+    moved: viewMoved, resetView: fitView, playing: () => !paused, toggle: () => window.__setPaused(!paused),
+    colors: () => [['', Object.keys(PALETTES).map(n => ({ key: n, name: n }))], ['', [{ key: '', name: '🎲 Random colors' }]]], color: () => P.palName,
+    pickColor(k) { commitNow(); if (k) { setPalette(PALETTES[k], k); onPaper(P); syncUI(); } else setPalette(randomPalette(), 'Custom'); clearPour(); if (P.fractalPaint) dissolve = 1.1; if (paused) window.__setPaused(false); commitNow(); },
+  };
+  const p = new OnPicture(app), evolve = p.evolve.bind(p);
+  // an image lies on the board: Evolve only stirs it another way
+  p.evolve = () => { if (P.fractalPaint) return evolve(); commitNow(); applyLook(Object.assign(breedLook(lookNow(), 0.5, aspect()), { fractalPaint: false }), 'keep'); commitNow(); };
+  return p;
+}
+let shownOnce = false;
+window.nepheleKit = { get pic() { return pic; }, state: { get: lookNow, set: (o) => applyLook(o, 'over') },
+  shown() {   // the setup changed: use a tool that shows, don't leave the triangles open without their button, fit the board
+    const kit = window.__kit, ok = (t) => kit.itemShown('tool.' + t);
+    if (!ok(P.tool)) { const t = [...document.querySelectorAll('#tools button')].map(b => b.dataset.tool).find(ok); if (t) { setTool(t); updateHint(); } }
+    if (editing && !kit.itemShown('top.flame')) startFlame();
+    if (!shownOnce || !viewMoved()) requestAnimationFrame(fitView); shownOnce = true;
+  },
+  // tools/thumbs.py: the pictures of the looks and the palettes
+  pictures: () => Object.keys(SCENES).map(n => [n, '', fileOf(n)]).concat(Object.keys(PALETTES).map(n => ['Orion glow', n, 'colors-' + fileOf(n)])),
+  picture(name, pal) { const l = sceneLook(name); if (pal) { l.palette = PALETTES[pal]; onPaper(l); } fit(l.ifs, 1.6); return paintSmall(l, 480, 300, 5); },
+  size: () => (fluid && fluid.T ? [fluid.T.yw, fluid.T.yh] : null), render: (scale) => boardCanvas(scale) };
 function boardBlob(scale) { return new Promise(res => boardCanvas(scale).toBlob(res, 'image/png')); }
 function download(blob, name) {
   const a = document.createElement('a');
@@ -529,8 +637,10 @@ function bindRange(inp, get, set) {
   inp.addEventListener('input', () => { set(+inp.value); show(); persist(); });
   inp._sync = () => { inp.value = get(); show(); };
 }
+// every bound control, found once: snicker-kit moves them out of #panel
+const CTLS = [...document.querySelectorAll('#panel [data-k]')];
 function syncUI() {
-  for (const el of document.querySelectorAll('#panel [data-k]')) {
+  for (const el of CTLS) {
     if (el.type === 'checkbox') el.checked = !!getK(el.dataset.k);
     else if (el.tagName === 'SELECT') el.value = String(getK(el.dataset.k));
     else if (el._sync) el._sync();
@@ -661,7 +771,7 @@ function buildUI() {
   $('bGnarlRand').addEventListener('click', () => { Object.assign(P, randomGnarl()); if (!P.gnarl) P.gnarl = 0.8; syncUI(); persist(); });
   $('bGnarlReset').addEventListener('click', () => { for (const k of SCENE_KEYS) if (k.startsWith('gnarl') && k !== 'gnarl') P[k] = DEFAULTS[k]; syncUI(); persist(); });
   // generic ranges / checkboxes / selects
-  for (const el of document.querySelectorAll('#panel [data-k]')) {
+  for (const el of CTLS) {
     const k = el.dataset.k;
     if (el.type === 'checkbox') {
       el.checked = !!getK(k);
@@ -859,13 +969,16 @@ function buildUI() {
 }
 
 // ── loop ──
+let pic = null, dissolve = 0;   // dissolve: seconds left in which the old paint fades quickly, so a changed look takes over
 let last = performance.now(), fpsN = 0, fpsT = 0, fps = 0, editSig = '', ptsBuf = null;
 function frame(now) {
   requestAnimationFrame(frame);
   sizeCanvas();
   const dtReal = Math.min(0.05, Math.max(0.001, (now - last) / 1000)); last = now;
+  if (pic && pic.open()) return;   // nothing flows behind the pictures
   if (!paused && !editing) {
     const dt = Math.min(1 / 30, dtReal) * P.speed;
+    dissolve = Math.max(0, dissolve - dt);
     simT += dt;
     const maps = animate(P.ifs, simT);
     const v = ifsView();
@@ -894,7 +1007,7 @@ function frame(now) {
     // eat the picture.
     const fp = !!P.fractalPaint;
     const cp = cellParams(); if (!fp) cp.seedSil = 0;
-    const s = Object.assign({}, P, { iters: P.iters | 0, cells: cp, seed: fp ? P.seed : 0, feedback: fp ? P.feedback : 0, paintKeep: fp ? P.paintKeep : 1,
+    const s = Object.assign({}, P, { iters: P.iters | 0, cells: cp, seed: fp ? P.seed : 0, feedback: fp ? P.feedback : 0, paintKeep: fp ? (dissolve > 0 ? 0.92 : P.paintKeep) : 1,
       threads: { on: P.thrOn, count: P.thrCount * 1024, amount: P.thrAmount, life: P.thrLife, mode: +P.thrMode, color: hex2rgb(P.thrColor), hide: P.hide } });
     const sub = dt > 0.022 ? 2 : 1;
     const tool = toolState();
@@ -948,6 +1061,7 @@ function boot() {
     },
   });
   buildUI();
+  if (window.SnickerKit) pic = makePic();
   new ResizeObserver(() => sizeCanvas()).observe($('view'));
   sizeCanvas();
   allocate(false);

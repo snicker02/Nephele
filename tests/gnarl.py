@@ -7,7 +7,7 @@ with sync_playwright() as p:
     pg = b.new_page(viewport={'width': 900, 'height': 700})
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
-    pg.add_init_script("localStorage.setItem('nephele.seen','1'); localStorage.setItem('nephele.settings.v1', JSON.stringify({res:512}));")
+    pg.add_init_script("localStorage.setItem('nephele.seen','1'); localStorage.setItem('Nephele.kit', '{\"level\":\"full\"}'); localStorage.setItem('nephele.settings.v1', JSON.stringify({res:512}));")
     pg.goto('http://localhost:8765/index.html'); pg.wait_for_function('window.nephele')
     res = pg.evaluate("""async () => {
       const { gnarlForce, INNER, OUTER, LAYOUT } = await import('./engine/gnarl.js?v=' + window.nephele.version);

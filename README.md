@@ -6,6 +6,14 @@ Nephele (Νεφέλη, "cloud", the root of *nebula*) is a sibling of [Chysis](h
 
 Live: https://snicker02.github.io/Nephele/
 
+## Simple, My setup and Full
+
+Three buttons in the top bar decide how much you see. They only hide and show things; your painting stays as it is.
+
+- **Simple** (opens first): **Looks** (all 18 scenes as pictures), **Colors** (every palette as a picture), **More like this** (eight variations, each a small real painting, to pick from), **Evolve** (a small change; the old paint dissolves into the new), **Surprise me** and **Pause**, with **Reset view** once you've zoomed. Three brushes stay beside the board: Paint, Push and Swirl, and each stroke takes another color of the painting. Undo and Redo go through the looks and settings, not the brush strokes. Save, Undo, Theme, Shelf, Fullscreen and Help are above it.
+- **My setup**: your own list. It starts as a copy of Simple; **Add or remove** ticks what you want to see.
+- **Full**: everything. Scenes also has **Looks as pictures** and the **Mutation grid** (3 × 3 or 4 × 4, with a strength).
+
 ## How the IFS drives the paint
 
 All three layers run together every step, and each has its own slider under **Layers**.
@@ -100,7 +108,7 @@ Cells open **only where the heat gun meets silicone**. There is no automatic cel
 - Relief and gloss come from paint thickness. There is also pigment granulation and canvas weave.
 - **Tools:** paint brush, push, swirl, move. ✦ **Stars** spatters toothbrush stars.
 - **Paint from an image:** lay any picture, or a shelf image, onto the board as wet paint and let the IFS stir it. Laying an image switches **Fractal paint** (pour + feedback) off, so only the image shows and the IFS forces stir it. The image doesn't fade either: *Paint stays* applies only while fractal paint pours. Clear, Start and the scenes switch it back on, or you can tick it in Layers.
-- **Scenes:** twelve one-tap starting points, from *Orion glow* to *Sumi gnarl*, including *Gnarl rosette* and *Woven bark*.
+- **Scenes:** eighteen one-tap starting points, from *Orion glow* to *Sumi gnarl*, including *Gnarl rosette* and *Woven bark*.
 
 ## Export
 
@@ -129,7 +137,7 @@ No build step and no dependencies. Plain ES modules on WebGL1. Float or half-flo
 index.html  main.js  styles.css  snicker-ui.js
 engine/  gl.js  fluid.js  shaders.js  ifs.js  gnarl.js  palette.js  recorder.js  flamelink.js  flame-worker.js
 campfire/  (git submodule: snicker02/Campfire, its engine/ runs the flames)
-ui/      kit-glue.js (snicker-kit)  editor.js
+ui/      kit-glue.js (snicker-kit, its own copy in kit/, and the three setups)  onpicture.js  simple.js  editor.js
 tests/   glsl.mjs (glslangValidator)  ifs.mjs (maths)  palette.mjs (stops, Iris round trip)  image.py (paint from an image)  detail.py (pour resolution, threads, edge pooling)  flame.py (flame import vs Campfire's own render)  layout.py / editor.py / gnarl.py / cells.py / shot.py (headless Chrome)
 ```
 
@@ -140,6 +148,7 @@ python3 -m http.server 8765 &  python3 tests/layout.py /tmp
 
 ## Changelog
 
+- **1.1.0** — **Simple, My setup and Full**: a plain view with a handful of buttons and three brushes, one you put together yourself, and everything. New: six more scenes, scenes and palettes as pictures, **More like this** and **Evolve** to change the painting you have, and **Undo** and **Redo** for settings. Fix: the sliders follow again when you pick a scene.
 - **1.0.1** — the tool strip moves to the right side of the board, so the palettes (which open on the left) no longer cover it.
 - **1.0.0** — Desktop runs on snicker-kit, the shared snicker02 control system loaded from snicker02.github.io: a section rail on the left, each panel section is a floating palette beside the artwork (compact scrub fields, starred settings, search), and a standard top bar (Theme, Open, Export, Undo/Redo, Random, Reset, app buttons, Shelf, Fullscreen, Help). Export saves any width × height or a size preset as PNG, JPG or WebP. Phones use the kit's docked view with tabs, which replaces the app's own phone tabs. Flame, Pause, Clear, Calm, Stars and Rec sit in the top bar; Build flame opens the IFS palette next to the triangle editor, whose bar now sits on the right so palettes don't cover it.
 - **0.7.0** — **open JWildfire / Campfire flames.** A `.flame` (from the file picker, a drop, or Campfire via the shelf) pours with Campfire's own iterator, so every variation works, in the flame's own framing and gradient. Its transforms become editable triangles: moving one, drifting, or changing a weight or colour changes the flame live. The force field and feedback use the affine parts. Campfire is now a pinned git submodule, loaded only when a flame is opened. Clone with `git clone --recursive`.

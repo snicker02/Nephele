@@ -152,3 +152,18 @@ body.tabbed #eStart { order: -1; }
 .sk-legacy .sub2 { margin: 6px 0 0; }
 .sk-legacy #palStrip { width: 100%; }
 body.sk:not(.tabbed) .editbar { left: auto; max-width: calc(100% - 340px); }
+
+/* ── Simple / My setup: the bar sits under the board, the tools beside it (above the bar on an upright phone) ── */
+body.sk .toolstrip:not(:has(button:not(.sk-lv-off))) { display: none; }
+body.sk-nosecs.tabbed .toolstrip { left: auto; right: 6px; top: 6px; bottom: auto; flex-direction: column; gap: 3px; max-height: calc(100% - 76px); overflow: hidden auto; }
+body.sk-nosecs .hint { bottom: 78px; }
+body.sk-nosecs .fit { bottom: 78px; }
+@media (orientation: portrait) {
+  body.sk-nosecs.tabbed .toolstrip { left: 50%; right: auto; top: auto; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%); flex-direction: row; max-width: calc(100% - 16px); max-height: none; overflow: auto hidden; }
+  body.sk-nosecs.tabbed .toolstrip button { width: 56px; }
+}
+/* Full on a laptop: Random, Reset, Open and Shelf shrink to their icons so everything stays in the top bar */
+@media (max-width: 1599px) {
+  body.sk:not(.tabbed):not(.sk-simple) .sk-top > .sk-tb:not(.sk-lvedit):not(.sk-secmenu) > span { display: none; }
+  body.sk:not(.tabbed) .sk-search { min-width: 90px; }
+}

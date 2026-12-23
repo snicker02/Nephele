@@ -13,7 +13,7 @@ with sync_playwright() as p:
     errs = []
     pg.on('console', lambda m: errs.append(m.type + ': ' + m.text) if m.type in ('error', 'warning') else None)
     pg.on('pageerror', lambda e: errs.append('PAGEERROR: ' + str(e)))
-    pg.add_init_script(f"localStorage.setItem('nephele.seen','1'); localStorage.setItem('snicker02.theme','{theme}'); localStorage.setItem('nephele.settings.v1', JSON.stringify({{res:{res}}}));")
+    pg.add_init_script(f"localStorage.setItem('nephele.seen','1'); localStorage.setItem('Nephele.kit', '{{\"level\":\"full\"}}'); localStorage.setItem('snicker02.theme','{theme}'); localStorage.setItem('nephele.settings.v1', JSON.stringify({{res:{res}}}));")
     pg.goto('http://localhost:8765/index.html')
     pg.wait_for_function('window.nephele', timeout=20000)
     if scene != 'none':
