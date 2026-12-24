@@ -18,6 +18,7 @@ with sync_playwright() as p:
     pg = b.new_page(viewport={'width': 1200, 'height': 860})
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.route('**/kit/*', lambda r: r.abort())   # the plain panel: these tests press its buttons
     pg.add_init_script("localStorage.setItem('nephele.seen','1'); localStorage.setItem('nephele.settings.v1', JSON.stringify({res:512}));")
     pg.goto('http://localhost:8765/index.html'); pg.wait_for_function('window.nephele')
     pg.evaluate("window.nephele.runScene('Orion glow')"); pg.wait_for_timeout(3000)

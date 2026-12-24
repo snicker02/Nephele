@@ -19,7 +19,7 @@ with sync_playwright() as p:
             errs = []
             pg.on('pageerror', lambda e: errs.append(str(e)))
             pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' and 'ERR_' not in m.text and 'Failed to load resource' not in m.text else None)
-            pg.add_init_script(f"localStorage.setItem('nephele.seen','1'); localStorage.setItem('snicker02.theme','{theme}'); localStorage.setItem('nephele.settings.v1', JSON.stringify({{res:512}}));")
+            pg.add_init_script(f"localStorage.setItem('nephele.seen','1'); localStorage.setItem('Nephele.kit', '{{\"level\":\"full\"}}'); localStorage.setItem('snicker02.theme','{theme}'); localStorage.setItem('nephele.settings.v1', JSON.stringify({{res:512}}));")
             pg.goto('http://localhost:8765/index.html')
             pg.wait_for_function('window.nephele')
             pg.evaluate("window.nephele.runScene('Orion glow')")
@@ -63,7 +63,7 @@ with sync_playwright() as p:
     # video: WebM and MP4 names
     ctx = b.new_context(viewport={'width': 1000, 'height': 700}, accept_downloads=True)
     pg = ctx.new_page()
-    pg.add_init_script("localStorage.setItem('nephele.seen','1'); localStorage.setItem('nephele.settings.v1', JSON.stringify({res:512}));")
+    pg.add_init_script("localStorage.setItem('nephele.seen','1'); localStorage.setItem('Nephele.kit', '{\"level\":\"full\"}'); localStorage.setItem('nephele.settings.v1', JSON.stringify({res:512}));")
     pg.goto('http://localhost:8765/index.html'); pg.wait_for_function('window.nephele')
     for fmt in ['webm', 'mp4']:
         pg.select_option('#recFmt', fmt)
